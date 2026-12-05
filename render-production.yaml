@@ -1,0 +1,61 @@
+# Paid production setup (website + PostgreSQL + 5-minute job). To use it: New > Blueprint, Blueprint Path: render-production.yaml
+# Creates the website, a PostgreSQL database and the every-5-minutes job (run_jobs).
+databases:
+  - name: connectmycoach-db
+    databaseName: connectmycoach
+    plan: basic-256mb
+
+envVarGroups:
+  - name: connectmycoach-settings
+    envVars:
+      - key: DEBUG
+        value: "0"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FIELD_ENCRYPTION_KEY
+        generateValue: true    # never change it later: stored medical notes would become unreadable
+      - key: PAYMENTS_BACKEND
+        value: simulated
+      - key: ALLOW_SIMULATED_PAYMENTS
+        value: "1"             # demo only: remove once real Stripe payments are connected
+      # The site address is detected automatically. With your own domain, add ALLOWED_HOSTS,
+      # CSRF_TRUSTED_ORIGINS and SITE_URL here (see .env.example).
+      - key: PYTHON_VERSION
+        value: "3.13.1"
+
+services:
+  - type: web
+    name: connectmycoach
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    preDeployCommand: python manage.py migrate --noinput
+    startCommand: gunicorn config.wsgi --workers 3 --bind 0.0.0.0:$PORT
+    disk:
+      name: uploads
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - fromGroup: connectmycoach-settings
+      - key: DATABASE_URL
+        fromDatabase:
+          name: connectmycoach-db
+          property: connectionString
+      - key: MEDIA_ROOT
+        value: /var/data/media
+      - key: PRIVATE_MEDIA_ROOT
+        value: /var/data/private_media
+
+  - type: cron
+    name: connectmycoach-jobs
+    runtime: python
+    plan: starter
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python manage.py run_jobs
+    envVars:
+      - fromGroup: connectmycoach-settings
+      - key: DATABASE_URL
+        fromDatabase:
+          name: connectmycoach-db
+          property: connectionString
