@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Payouts · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <h1>Payouts</h1>
+  <div class="layout-side"><div>
+    <div class="card">
+      {% if coach.payouts_enabled %}<p><span class="badge badge-ok">Payouts connected</span></p><p>Your share of each session is sent 48 hours after you mark it complete. Stripe then pays your bank on its normal schedule and sends your 1099 tax form.</p>
+      {% else %}<p>We use Stripe Connect to pay coaches. You'll enter your bank and tax details with Stripe; ConnectMyCoach never sees them.</p>
+      <form method="post">{% csrf_token %}<button class="btn btn-lg">Connect payouts with Stripe</button></form>
+      {% if test_mode %}<p class="test-note mt-2">Test mode: this connects a simulated Stripe Express account instantly.</p>{% endif %}{% endif %}
+    </div>
+    {% if payouts %}<div class="card mt-2"><h2>Recent payouts</h2><div class="table-wrap"><table class="table"><thead><tr><th>Sent</th><th>Session</th><th class="num">Amount</th></tr></thead><tbody>
+      {% for b in payouts %}<tr><td>{{ b.paid_out_at|et:"M j, Y" }}</td><td>{{ b.start|et:"M j" }} · {{ b.players_label }}</td><td class="num">{{ b.coach_share_cents|money }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+  </div>
+  <aside class="card small"><h3>When am I paid?</h3><p class="mb-0">Families are charged when they book. Your share is held until the session is complete and the family's 48-hour window to report a problem has passed. Late family cancellations are paid in full.</p></aside></div>
+</div>
+{% endblock %}

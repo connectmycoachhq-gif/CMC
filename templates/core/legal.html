@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ doc.title }} · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container container-narrow section">
+  <p class="muted small mb-1">Version {{ doc.version }} · updated {{ doc.updated_at|date:"F j, Y" }}</p>
+  <h1>{{ doc.title }}</h1>
+  {% if doc.summary %}<p class="alert alert-info">{{ doc.summary }}</p>{% endif %}
+  <div class="pre">{{ doc.body }}</div>
+  <hr class="divider"><p class="small muted">Other documents: {% for d in docs %}{% if d != doc %}<a href="{% url 'core:legal' d.slug %}">{{ d.title }}</a>{% if not forloop.last %} · {% endif %}{% endif %}{% endfor %}</p>
+</div>
+{% endblock %}

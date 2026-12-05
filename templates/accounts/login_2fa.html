@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Two-step verification · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section" style="max-width:520px">
+  <h1>Two-step verification</h1>
+  {% if enrolling %}
+    <p>Owner accounts need an authenticator app (Google Authenticator, 1Password, Authy). Scan this code, then enter the 6-digit code the app shows.</p>
+    <div class="card center" style="max-width:260px;margin:0 auto 16px">{{ qr_svg|safe }}</div>
+    <p class="small muted center">Can't scan? Enter this key: <code>{{ secret }}</code></p>
+  {% else %}
+    <p>Enter the 6-digit code from your authenticator app.</p>
+  {% endif %}
+  <form method="post" class="form card">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">{% include "core/_form.html" %}<button class="btn btn-lg btn-block">Verify</button></form>
+</div>
+{% endblock %}

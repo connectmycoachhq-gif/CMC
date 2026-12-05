@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <div class="container">
+    <h1>{{ site.hero_headline }}</h1>
+    <p class="lead">{{ site.hero_subhead }}</p>
+    <form class="hero-search" action="{% url 'coaches:search' %}" method="get" role="search">
+      <label class="sr-only" for="hero-q">ZIP code or city</label>
+      <input id="hero-q" type="search" name="q" placeholder="ZIP code or city" autocomplete="postal-code">
+      <input type="hidden" name="lat"><input type="hidden" name="lng">
+      <button class="btn btn-lg" type="submit">Find a coach</button>
+    </form>
+    <form action="{% url 'coaches:search' %}" method="get"><input type="hidden" name="lat"><input type="hidden" name="lng">
+      <button type="button" class="locate" data-locate>Use my location</button></form>
+  </div>
+</section>
+<div class="trust-strip"><div class="container"><span aria-hidden="true">✓</span> {{ site.trust_text }}</div></div>
+
+<section class="section">
+  <div class="container">
+    <div class="row-between mb-2"><h2 class="mb-0">Train with standout D1 players</h2><a href="{% url 'coaches:search' %}">See all coaches →</a></div>
+    <div class="grid grid-3">
+      {% for c in featured %}
+      <a class="card card-link feature-card" href="{{ c.get_absolute_url }}">
+        <div class="row">{% avatar c "md" %}<div><h3 class="mb-0">{{ c.public_name }}</h3><div class="muted small">{{ c.university }}</div></div></div>
+        <p class="mt-2 mb-1"><span class="highlight">{% if c.featured_highlight %}{{ c.featured_highlight }}{% else %}{{ c.highlight_list.0 }}{% endif %}</span></p>
+        <div class="row small muted"><span>{{ c.get_position_display }}</span><span>·</span>{% rating_badge c %}<span>·</span><span>From {{ c.price_from|money }}</span></div>
+      </a>
+      {% empty %}<p class="muted">Our first coaches are being verified. Check back soon.</p>{% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt" id="how">
+  <div class="container">
+    <h2>How it works</h2>
+    <div class="grid grid-3 steps-3 mt-2">
+      <div class="card step-card"><h3>Search</h3><p class="mb-0">Enter your ZIP code to see verified D1 players who train near you, with their rates, reviews and open times.</p></div>
+      <div class="card step-card"><h3>Book and pay</h3><p class="mb-0">Pick a time, a field and your player. Pay securely online. You'll get a confirmation right away.</p></div>
+      <div class="card step-card"><h3>Train</h3><p class="mb-0">Meet at the field. Your coach is paid only after the session happens, so you're always protected.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container container-narrow">
+    <h2>{{ site.mission_title }}</h2>
+    <p class="pre" style="font-size:1.1rem">{{ site.mission_text }}</p>
+  </div>
+</section>
+
+{% if founders %}
+<section class="section section-alt">
+  <div class="container">
+    <h2>Meet the founders</h2>
+    <div class="grid grid-2 mt-2">
+      {% for f in founders %}
+      <div class="card row" style="align-items:flex-start">
+        <span class="avatar avatar-md">{% if f.photo %}<img src="{{ f.photo.url }}" alt="Photo of {{ f.name }}">{% else %}{{ f.name|slice:":1" }}{% endif %}</span>
+        <div style="flex:1;min-width:200px"><h3 class="mb-0">{{ f.name }}</h3>{% if f.role_title %}<div class="muted small">{{ f.role_title }}</div>{% endif %}
+          {% if f.soccer_background %}<p class="small mt-1 mb-1"><strong>{{ f.soccer_background }}</strong></p>{% endif %}<p class="mb-0">{{ f.bio }}</p></div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="section">
+  <div class="container center">
+    <h2>Ready when you are</h2>
+    <p class="muted">Most families book their first session in under 5 minutes.</p>
+    <div class="row" style="justify-content:center"><a class="btn btn-lg" href="{% url 'coaches:search' %}">Find a coach</a><a class="btn btn-lg btn-outline" href="{% url 'core:become_coach' %}">Become a coach</a></div>
+  </div>
+</section>
+{% endblock %}

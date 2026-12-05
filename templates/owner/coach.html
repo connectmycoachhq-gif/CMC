@@ -1,0 +1,53 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ c.user.get_full_name }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:coaches' %}">← Coaches</a></p>
+<div class="row-between"><div class="row">{% avatar c "md" %}<div><h1 class="mb-0">{{ c.user.get_full_name }}</h1><p class="muted mb-0">{{ c.university }} · {{ c.get_team_display }} · {{ c.get_position_display }} · {{ c.class_year }}</p></div></div>
+  <div class="row"><span class="badge {% if c.status == 'approved' %}badge-ok{% elif c.status == 'submitted' or c.status == 'needs_info' %}badge-warn{% else %}badge-muted{% endif %}">{{ c.get_status_display }}</span>{% if c.is_public %}<span class="badge badge-ok">In search</span>{% else %}<span class="badge badge-muted">Not in search</span>{% endif %}
+    <a class="btn btn-ghost" href="{{ c.get_absolute_url }}">Public profile</a>
+    <form method="post" action="{% url 'owner:view_as' c.user.pk %}">{% csrf_token %}<button class="btn btn-outline">View as coach</button></form></div></div>
+<p class="muted mt-1">{{ c.user.email }}{% if c.user.email_verified %} (confirmed){% else %} (not confirmed){% endif %} · {{ c.user.phone|default:"no phone" }} · home ZIP {{ c.home_zip }} · joined {{ c.created_at|date:"M j, Y" }}{% if c.submitted_at %} · submitted {{ c.submitted_at|date:"M j, Y" }}{% endif %}</p>
+{% if c.status_reason %}<div class="alert alert-warning">{{ c.status_reason }}</div>{% endif %}
+{% if c.edits_flagged %}<div class="alert alert-info row-between"><span><strong>Live edits to review:</strong> {{ c.edits_flagged_fields }}</span><form method="post">{% csrf_token %}<input type="hidden" name="action" value="clear_flag"><button class="btn btn-ghost">Mark reviewed</button></form></div>{% endif %}
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Application checklist</h2>
+    <ul class="checklist">{% for i in checklist %}<li class="{% if i.done %}done{% endif %}"><span class="mark">{% if i.done %}✓{% endif %}</span><div class="grow">{{ i.label }}<div class="small muted">{{ i.who }}</div></div></li>{% endfor %}
+      <li class="{% if c.on_f1_visa is False %}done{% endif %}"><span class="mark">{% if c.on_f1_visa is False %}✓{% endif %}</span><div class="grow">F-1 visa: {% if c.on_f1_visa is None %}not answered{% elif c.on_f1_visa %}<strong style="color:var(--bad)">Yes: can't be approved for paid sessions</strong>{% else %}No{% endif %}</div></li></ul>
+    <p class="small">Documents: {% if c.school_approval_file %}<a href="{% url 'owner:coach_file' c.pk 'school' %}">school approval</a>{% else %}no school approval upload{% if c.school_approval_attested %} (coach attested){% endif %}{% endif %} · {% if c.safesport_certificate %}<a href="{% url 'owner:coach_file' c.pk 'training' %}">training certificate</a>{% else %}no training certificate{% endif %} · roster: {% if c.roster_url %}<a href="{{ c.roster_url }}" target="_blank" rel="noopener">open official roster</a>{% else %}none{% endif %}</p>
+    <p class="small">Agreements: {% for a in agreements %}{{ a.document_slug }} v{{ a.version }} ({{ a.accepted_at|date:"M j, Y" }}){% if not forloop.last %}, {% endif %}{% empty %}none{% endfor %}</p>
+    <div class="row mt-2">
+      {% if c.status != "approved" and c.status != "suspended" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="approve"><button class="btn" {% if not c.can_be_approved %}disabled title="Finish the checklist first"{% endif %}>Approve</button></form>{% endif %}
+      {% if c.status == "suspended" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="reinstate"><button class="btn">Reinstate</button></form>{% endif %}
+    </div>
+    {% if c.status != "approved" and c.status != "suspended" %}
+    <form method="post" class="form mt-2">{% csrf_token %}<div class="field"><label for="reason">Message to the coach</label><textarea id="reason" name="reason" rows="2"></textarea></div>
+      <div class="row"><button class="btn btn-outline" name="action" value="needs_info">Ask for more info</button><button class="btn btn-ghost" name="action" value="reject" data-confirm="Reject this application?">Reject</button></div></form>{% endif %}
+    {% if c.status == "approved" %}<details class="panel mt-2"><summary>Suspend this coach</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="suspend"><p class="small">Hides the profile at once, cancels upcoming sessions with full refunds and notifies families.</p><div class="field"><label for="sreason">Reason</label><input id="sreason" type="text" name="reason"></div><button class="btn btn-danger" data-confirm="Suspend and cancel all upcoming sessions?">Suspend now</button></form></details>{% endif %}
+  </section>
+  <section class="card"><h2>Verification (F-12)</h2><p class="small muted">Run the check in the provider's dashboard and record the result here. Never upload the report itself.</p>
+    <form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="verify">{% include "core/_form.html" with form=vform %}<button class="btn">Save verification</button></form></section>
+</div>
+
+<div class="grid grid-3 mt-2">
+  <div class="stat"><p class="label">Paid out</p><p class="value">{{ earned|money }}</p></div>
+  <div class="stat"><p class="label">Pending payout</p><p class="value">{{ pending|money }}</p></div>
+  <div class="stat"><p class="label">Rating</p><p class="value">{% if c.rating_count %}{{ c.rating_avg|floatformat:1 }} ★{% else %}New{% endif %}</p><p class="delta">{{ c.rating_count }} reviews · Stripe {{ c.payouts_enabled|yesno:"connected,not connected" }} {{ c.stripe_account_id }}</p></div>
+</div>
+
+<section class="card mt-2"><h2>Bookings</h2><div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>When</th><th>Family</th><th>Status</th><th class="num">Coach share</th></tr></thead><tbody>
+  {% for b in bookings %}<tr class="clickable" data-href="{% url 'owner:booking' b.pk %}"><td><a href="{% url 'owner:booking' b.pk %}">{{ b.pk }}</a></td><td>{{ b.start|et:"Y-m-d g:i A" }}</td><td>{{ b.family.user.get_full_name }}</td><td><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></td><td class="num">{{ b.coach_share_cents|money }}</td></tr>{% empty %}<tr><td colspan="5" class="muted">No bookings.</td></tr>{% endfor %}</tbody></table></div></section>
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Rates, fields and hours</h2>
+    <p class="small">{% for row in c.rate_table %}{{ row.label }}: {% for n, p in row.prices %}{% if p %}{{ n }} min {{ p|money }} {% endif %}{% endfor %}<br>{% endfor %}Mode: {{ c.get_booking_mode_display }}</p>
+    <p class="small">Fields: {% for f in fields %}{{ f }}{% if not forloop.last %}; {% endif %}{% empty %}none{% endfor %} · radius {{ c.travel_radius_miles }} mi{% if c.allows_family_location %} · travels to families{% endif %}</p>
+    <p class="small">Hours: {% for r in rules %}{{ r }}{% if not forloop.last %}; {% endif %}{% empty %}none{% endfor %}</p>
+    <p class="small mb-0">Packages: {% for p in packs %}{{ p.sessions }}×{{ p.length_minutes }} {{ p.total_price_cents|money }}{% if not p.is_active %} (hidden){% endif %}{% if not forloop.last %}; {% endif %}{% empty %}none{% endfor %}</p></section>
+  <section class="card"><h2>Owner notes</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="notes"><label for="on" class="sr-only">Notes</label><textarea id="on" name="owner_notes" rows="4">{{ c.owner_notes }}</textarea><button class="btn btn-outline mt-1">Save notes</button></form></section>
+  <section class="card"><h2>Reviews</h2><ul class="list small">{% for r in reviews %}<li>{{ r.stars }}★ {{ r.text|truncatechars:100 }}{% if r.is_hidden %} <span class="badge badge-muted">Hidden</span>{% endif %}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul><a href="{% url 'owner:reviews' %}?q={{ c.user.last_name }}">Manage reviews</a></section>
+  <section class="card"><h2>Reports about this coach</h2><ul class="list small">{% for r in reports %}<li><a href="{% url 'owner:report' r.pk %}">{{ r.get_category_display }}</a> · {{ r.get_status_display }} · {{ r.created_at|date:"M j" }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+</div>
+<section class="card mt-2"><h2>Activity history</h2><ul class="list small">{% for a in activity %}<li>{{ a.created_at|et:"Y-m-d g:i A" }} · {{ a.verb }}{% if a.actor and a.actor != c.user %} <span class="muted">(by {{ a.actor.email }})</span>{% endif %}</li>{% empty %}<li class="muted">No activity.</li>{% endfor %}</ul></section>
+<details class="panel mt-2"><summary>Edit public profile</summary><form method="post" enctype="multipart/form-data" class="form">{% csrf_token %}<input type="hidden" name="action" value="profile">{% include "core/_form.html" with form=pform %}<button class="btn">Save profile</button></form></details>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <div class="row-between"><h1 class="mb-0">Hi {{ user.first_name }}</h1><a class="btn" href="{% url 'coaches:search' %}{% if family.zip_code %}?q={{ family.zip_code }}{% endif %}">Book a session</a></div>
+  {% if not user.email_verified %}<div class="alert alert-warning mt-2">Please confirm your email address to book. <a href="{% url 'accounts:verify_needed' %}">Resend the link</a></div>{% endif %}
+  {% if not by_player %}<div class="card mt-2"><h2>Add your first player</h2><p>Tell us about your child so coaches can plan the right session. It takes about a minute.</p><a class="btn" href="{% url 'accounts:player_add' %}">Add a player</a></div>{% endif %}
+
+  {% for p in proposals %}<div class="alert alert-info mt-2"><strong>{{ p.proposed_by.public_name }} proposed a new time:</strong> {{ p.new_start|et }} instead of {{ p.booking.start|et }}. <a href="{{ p.booking.get_absolute_url }}">Reply</a></div>{% endfor %}
+  {% for b in to_review %}<div class="alert alert-success mt-2">How was {{ b.player.first_name }}'s session with {{ b.coach.public_name }}? <a href="{{ b.get_absolute_url }}#review">Leave a review</a></div>{% endfor %}
+
+  <div class="grid grid-2 mt-3">
+  {% for p, sessions in by_player %}
+    <section class="card"><div class="row-between"><h2 class="mb-0">{{ p.first_name }}</h2><span class="badge">{{ p.age_group }}</span></div>
+      <ul class="list mt-1">{% for b in sessions %}<li><a href="{{ b.get_absolute_url }}"><strong>{{ b.start|et }}</strong></a> <span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span><br><span class="small">{{ b.coach.public_name }} · {{ b.location_label }}</span></li>
+      {% empty %}<li class="muted">No upcoming sessions.</li>{% endfor %}</ul></section>
+  {% endfor %}
+  </div>
+
+  {% if packs %}<section class="card mt-3"><h2>Your packages</h2><ul class="list">{% for p in packs %}<li class="row-between"><span><strong>{{ p.coach.public_name }}</strong>: {{ p.sessions_left }} of {{ p.sessions_total }} sessions left · expires {{ p.expires_at|date:"M j" }}</span><a class="btn btn-outline" href="{{ p.coach.get_absolute_url }}?length={{ p.length_minutes }}&type={{ p.session_type }}#book">Book with package</a></li>{% endfor %}</ul></section>{% endif %}
+  {% if family.credit_cents %}<p class="mt-2">You have <strong>{{ family.credit_cents|money }}</strong> of account credit, applied automatically at your next booking.</p>{% endif %}
+
+  <section class="mt-3"><h2>Past sessions</h2>
+    {% if past %}<div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Player</th><th>Coach</th><th>Status</th><th></th></tr></thead><tbody>
+      {% for b in past %}<tr><td><a href="{{ b.get_absolute_url }}">{{ b.start|et:"M j, Y g:i A" }}</a></td><td>{{ b.players_label }}</td><td>{{ b.coach.public_name }}</td><td><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></td>
+        <td>{% if b.coach.is_public %}<a class="btn btn-ghost" href="{{ b.coach.get_absolute_url }}?length={{ b.length_minutes }}&type={{ b.session_type }}#book">Book again</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="muted">Your completed sessions will appear here.</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

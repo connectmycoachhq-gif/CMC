@@ -1,0 +1,2 @@
+{% include "core/_account_nav.html" %}
+<nav class="pills mb-3" aria-label="Profile sections">{% for name, label in steps %}{% url name as u %}<a class="pill {% if request.path == u %}is-active{% endif %}" href="{{ u }}">{{ label }}</a>{% endfor %}</nav>

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Compliance · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <h1>Compliance and agreement</h1>
+  <p class="muted">NCAA rules require your school's approval for paid lessons, and F-1 visa holders generally can't be paid for off-campus work.</p>
+  <form method="post" enctype="multipart/form-data" class="form card">{% csrf_token %}
+    {% include "core/_field.html" with field=form.confirms_18_plus %}
+    {% include "core/_field.html" with field=form.school_approval_file %}
+    {% include "core/_field.html" with field=form.school_approval_attested %}
+    {% include "core/_field.html" with field=form.on_f1_visa %}
+    {% include "core/_field.html" with field=form.no_facilities_attested %}
+    {% include "core/_field.html" with field=form.safesport_certificate %}
+    <hr class="divider">
+    <h2>Independent contractor agreement</h2>
+    {% if agreement %}<div class="waiver-text">{{ agreement.body }}</div>
+      {% if agreed %}<p class="mt-1"><span class="badge badge-ok">Signed (version {{ agreement.version }})</span></p>{% else %}{% include "core/_field.html" with field=form.accept_agreement %}{% endif %}{% endif %}
+    <button class="btn btn-lg mt-2">Save</button>
+  </form>
+</div>
+{% endblock %}

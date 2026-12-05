@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Sessions and rates · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <div class="layout-side"><div>
+  <h1>Sessions and rates</h1>
+  <form method="post" class="form card">{% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    {% include "core/_field.html" with field=form.offers_one_on_one %}
+    <div class="form-row form-row-3">{% include "core/_field.html" with field=form.price_60 %}{% include "core/_field.html" with field=form.price_45 %}{% include "core/_field.html" with field=form.price_90 %}</div>
+    <hr class="divider">
+    {% include "core/_field.html" with field=form.offers_sibling %}
+    <div class="form-row form-row-3">{% include "core/_field.html" with field=form.sibling_price_60 %}{% include "core/_field.html" with field=form.sibling_price_45 %}{% include "core/_field.html" with field=form.sibling_price_90 %}</div>
+    <p class="small muted">Small groups (3 to 4 players) are coming later.</p>
+    <hr class="divider">
+    {% include "core/_field.html" with field=form.booking_mode %}
+    {% include "coaches/_save.html" %}
+  </form></div>
+  <aside class="card small"><h3>How fees work</h3>
+    <p>ConnectMyCoach's fee is {{ site.platform_fee_pct|floatformat:"0" }}%: {{ site.get_fee_mode_display|lower }}.</p>
+    {% if example %}<p class="mb-0">For your 60-minute rate of {{ example.price_cents|money }}, the family pays <strong>{{ example.family_cents|money }}</strong> and you receive <strong>{{ example.coach_cents|money }}</strong>.</p>{% endif %}
+    {% if site.min_rate_dollars or site.max_rate_dollars %}<p class="mt-1 mb-0">Hourly rates must be between ${{ site.min_rate_dollars|default:"0" }} and ${{ site.max_rate_dollars|default:"any" }}.</p>{% endif %}
+  </aside></div>
+</div>
+{% endblock %}

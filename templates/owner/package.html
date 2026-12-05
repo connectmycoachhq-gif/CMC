@@ -1,0 +1,20 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Package #{{ p.pk }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:packages' %}">← Packages</a></p>
+<h1>Package #{{ p.pk }} <span class="badge">{{ p.get_status_display }}</span></h1>
+<div class="grid grid-2">
+  <section class="card"><dl class="kv"><dt>Family</dt><dd><a href="{% url 'owner:family' p.family.pk %}">{{ p.family.user.get_full_name }}</a></dd><dt>Coach</dt><dd><a href="{% url 'owner:coach' p.coach.pk %}">{{ p.coach.user.get_full_name }}</a>{% if p.original_coach %} (moved from {{ p.original_coach.public_name }}){% endif %}</dd>
+    <dt>Player</dt><dd>{% if p.player %}{{ p.player }}{% else %}Any player in the family{% endif %}</dd><dt>Sessions</dt><dd>{{ p.sessions_total }} × {{ p.length_minutes }} min {{ p.get_session_type_display }}</dd>
+    <dt>Used / left</dt><dd>{{ p.sessions_used }} used · {{ p.sessions_left }} left{% if p.refunded_sessions %} · {{ p.refunded_sessions }} refunded{% endif %}</dd>
+    <dt>Paid</dt><dd>{{ p.family_paid_cents|money }} (pack {{ p.price_cents|money }}, fee {{ p.fee_cents|money }})</dd><dt>Coach gets</dt><dd>{{ p.per_session_coach_share_cents|money }} per completed session</dd>
+    <dt>Expires</dt><dd>{{ p.expires_at|et:"M j, Y" }}{% if p.is_expired %} <span class="badge badge-muted">Expired</span>{% endif %}</dd></dl></section>
+  <section class="stack">
+    <details class="panel" open><summary>Extend expiry</summary><form method="post" class="form row">{% csrf_token %}<input type="hidden" name="action" value="extend"><label for="ex" class="sr-only">New expiry date</label><input id="ex" type="date" name="expires" style="width:auto" required><button class="btn btn-outline">Extend</button></form></details>
+    {% if p.sessions_left %}<details class="panel"><summary>Refund unused sessions</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="refund"><p class="small">Refunds {{ p.sessions_left }} session{{ p.sessions_left|pluralize }} at {{ p.per_session_value_cents|money }} each.</p><div class="field"><label for="rr">Reason</label><input id="rr" type="text" name="reason"></div><button class="btn btn-outline" data-confirm="Refund the unused sessions?">Refund</button></form></details>
+    <details class="panel"><summary>Move to another coach</summary><form method="post" class="form row">{% csrf_token %}<input type="hidden" name="action" value="move"><label for="mc" class="sr-only">Coach</label><select id="mc" name="coach" style="width:auto">{% for c in coaches %}<option value="{{ c.pk }}">{{ c.user.get_full_name }}, {{ c.university }}</option>{% endfor %}</select><button class="btn btn-outline">Move</button></form></details>{% endif %}
+  </section>
+</div>
+<section class="card mt-2"><h2>History</h2><ul class="list small">{% for b in history %}<li><a href="{% url 'owner:booking' b.pk %}">#{{ b.pk }}</a> {{ b.start|et }} · {{ b.player.first_name }} · {{ b.get_status_display }} · session {{ b.package_session_consumed|yesno:"used,returned" }}</li>{% empty %}<li class="muted">No sessions booked.</li>{% endfor %}</ul></section>
+<section class="card mt-2"><h2>Transactions</h2><ul class="list small">{% for t in txns %}<li>{{ t.created_at|et:"Y-m-d" }} · {{ t.get_kind_display }} · {{ t.amount_cents|money }} · {{ t.processor_ref }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+{% endblock %}

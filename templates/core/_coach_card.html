@@ -1,0 +1,13 @@
+<a class="card card-link coach-card" href="{{ c.get_absolute_url }}">
+  {% avatar c "md" %}
+  <div class="info">
+    <div class="row-between"><h3>{{ c.public_name }}</h3>{% rating_badge c %}</div>
+    <div class="meta">{{ c.university }} · {{ c.get_team_display }} · {{ c.get_position_display }}</div>
+    <div class="facts">
+      {% if r.price %}<span class="price">From {{ r.price|money }}</span>{% endif %}
+      {% if r.field %}<span>{{ r.field.name }}{% if r.miles is not None %} · {{ r.miles|floatformat:1 }} mi{% endif %}</span>{% endif %}
+      <span>{% if r.next_slot %}Next open: {{ r.next_slot|et:"D, M j g:i A" }}{% else %}No open times in the next 4 weeks{% endif %}</span>
+    </div>
+    {% if c.is_verified %}<div class="mt-1"><span class="badge badge-verified">✓ Verified</span></div>{% endif %}
+  </div>
+</a>

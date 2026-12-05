@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{% block otitle %}Owner{% endblock %} · ConnectMyCoach owner{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div class="owner-shell">
+  <nav class="owner-side" aria-label="Owner area">
+    <a href="{% url 'owner:dashboard' %}" class="{% if request.path == '/owner/' %}is-active{% endif %}">Dashboard</a>
+    <span class="group">People</span>
+    <a href="{% url 'owner:families' %}" class="{% active '/owner/families' %}">Families</a>
+    <a href="{% url 'owner:players' %}" class="{% active '/owner/players' %}">Players</a>
+    <a href="{% url 'owner:coaches' %}" class="{% active '/owner/coaches' %}">Coaches</a>
+    <span class="group">Activity</span>
+    <a href="{% url 'owner:bookings' %}" class="{% active '/owner/bookings' %}">Bookings</a>
+    <a href="{% url 'owner:payments' %}" class="{% active '/owner/payments' %}">Payments</a>
+    <a href="{% url 'owner:packages' %}" class="{% active '/owner/packages' %}">Packages</a>
+    <a href="{% url 'owner:reviews' %}" class="{% active '/owner/reviews' %}">Reviews</a>
+    <a href="{% url 'owner:threads' %}" class="{% active '/owner/messages' %}">Messages</a>
+    <a href="{% url 'owner:reports' %}" class="{% active '/owner/reports' %}">Reports</a>
+    <span class="group">Site</span>
+    <a href="{% url 'owner:content' %}" class="{% active '/owner/content' %}">Site content</a>
+    <a href="{% url 'owner:settings' %}" class="{% active '/owner/settings' %}">Settings</a>
+    <a href="{% url 'owner:outbox' %}" class="{% active '/owner/outbox' %}">Notifications</a>
+    <a href="{% url 'owner:audit' %}" class="{% active '/owner/audit' %}">Audit log</a>
+    <a href="{% url 'owner:owners' %}" class="{% active '/owner/owners' %}">Owners</a>
+    <form method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="link-btn" style="color:#c9d4ce;padding:0 12px;text-decoration:none">Log out</button></form>
+  </nav>
+  <div class="owner-main">{% block owner %}{% endblock %}</div>
+</div>
+{% endblock %}

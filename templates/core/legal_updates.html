@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container container-narrow section">
+  <h1>We've updated our policies</h1>
+  <p>Please review and accept the updated documents to continue.</p>
+  <ul>{% for d in docs %}<li><a href="{% url 'core:legal' d.slug %}" target="_blank" rel="noopener">{{ d.title }}</a> (version {{ d.version }}){% if d.summary %}: {{ d.summary }}{% endif %}</li>{% endfor %}</ul>
+  <form method="post" class="form">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    <label class="check"><input type="checkbox" name="accept" value="1" required> <span>I have read and accept the updated documents</span></label>
+    <button class="btn btn-lg mt-2">Continue</button></form>
+</div>
+{% endblock %}

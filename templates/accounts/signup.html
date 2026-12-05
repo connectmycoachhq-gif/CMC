@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Sign up · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container container-narrow section" style="max-width:560px">
+  <h1>Create your account</h1>
+  <form method="post" class="form" novalidate>{% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <fieldset><legend class="sr-only">I am signing up as</legend>
+      <div class="role-toggle">{% for opt in form.role %}<label class="choice-card" for="{{ opt.id_for_label }}">{{ opt.tag }} {{ opt.choice_label }}</label>{% endfor %}</div>
+    </fieldset>
+    <div class="form-row">
+      {% include "accounts/_field.html" with field=form.first_name %}
+      {% include "accounts/_field.html" with field=form.last_name %}
+    </div>
+    {% include "accounts/_field.html" with field=form.email %}
+    {% include "accounts/_field.html" with field=form.password %}
+    {% include "accounts/_field.html" with field=form.zip_code %}
+    {% include "accounts/_field.html" with field=form.phone %}
+    {% include "accounts/_field.html" with field=form.sms_opt_in %}
+    {% include "accounts/_field.html" with field=form.is_adult %}
+    <div class="field{% if form.accept_terms.errors %} field-error{% endif %}">
+      <label class="check" for="{{ form.accept_terms.id_for_label }}">{{ form.accept_terms }} <span>I agree to the <a href="{% url 'core:legal' 'terms' %}" target="_blank">Terms of Service</a>, <a href="{% url 'core:legal' 'privacy' %}" target="_blank">Privacy Policy</a> and <a href="{% url 'core:legal' 'community-guidelines' %}" target="_blank">Community and Safety Guidelines</a></span></label>
+      {% if form.accept_terms.errors %}<ul class="errorlist"><li>Please accept to continue.</li></ul>{% endif %}
+    </div>
+    <button class="btn btn-lg btn-block" type="submit">Create account</button>
+    <p class="small muted mt-2">Only adults can create accounts. Children never get their own login: parents add and manage each player.</p>
+  </form>
+  <p class="center">Already have an account? <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Log in</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Settings · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <div class="layout-side">
+    <div>
+      <h1>Account settings</h1>
+      <form method="post" class="form card">{% csrf_token %}
+        <p class="muted">Email: <strong>{{ user.email }}</strong>{% if user.email_verified %} <span class="badge badge-ok">Confirmed</span>{% else %} <a href="{% url 'accounts:verify_needed' %}">Confirm it</a>{% endif %}</p>
+        {% include "core/_form.html" %}<button class="btn">Save</button></form>
+    </div>
+    <aside class="stack">
+      {% if user.is_family %}
+      <div class="card"><h3>Account credit</h3><p class="mb-0"><strong>{{ user.family.credit_cents|money }}</strong> <span class="muted">applied automatically at your next booking.</span></p>
+        {% if user.family.saved_card_last4 %}<p class="small muted mt-1 mb-0">Saved card: {{ user.family.saved_card_brand }} ending {{ user.family.saved_card_last4 }} (stored by our payment processor, not by us).</p>{% endif %}</div>
+      <div class="card"><h3>Your data</h3><p class="small">Download everything we hold about your family, including players, bookings, messages and waivers.</p><a class="btn btn-outline" href="{% url 'accounts:export' %}">Download my data</a></div>
+      {% endif %}
+      <div class="card"><h3>Password</h3><a href="{% url 'accounts:password_reset' %}">Change password by email</a></div>
+      <div class="card"><h3>Delete account</h3><p class="small">Removes your personal data{% if user.is_family %} and your players' data{% endif %}. Payment and waiver records are kept as the law requires.</p><a class="btn btn-ghost" href="{% url 'accounts:delete' %}">Delete my account</a></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

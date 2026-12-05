@@ -1,0 +1,16 @@
+<div class="field{% if field.errors %} field-error{% endif %}">
+  {% if field.widget_type == 'checkbox' %}
+    <label class="check" for="{{ field.id_for_label }}">{{ field }} <span>{{ field.label }}</span></label>
+  {% elif field.widget_type == 'radioselect' or field.widget_type == 'checkboxselectmultiple' %}
+    <fieldset><legend>{{ field.label }}</legend>
+      <div class="choices{% if field.widget_type == 'checkboxselectmultiple' %} inline{% endif %}">
+      {% for opt in field %}<label class="check" for="{{ opt.id_for_label }}">{{ opt.tag }} <span>{{ opt.choice_label }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+  {% else %}
+    <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+  {% endif %}
+  {% if field.help_text %}<div class="help">{{ field.help_text|safe }}</div>{% endif %}
+  {% if field.errors %}<ul class="errorlist">{% for e in field.errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+</div>

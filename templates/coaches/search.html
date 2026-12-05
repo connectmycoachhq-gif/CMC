@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Find a soccer coach{% if place_label %} near {{ place_label }}{% endif %} · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  <h1>{% if place_label %}D1 soccer coaches near {{ place_label }}{% else %}Find a D1 soccer coach{% endif %}</h1>
+  <form method="get" role="search" class="mb-2">
+    <div class="hero-search" style="box-shadow:none;border:1px solid var(--line);max-width:none">
+      <label class="sr-only" for="q">ZIP code or city</label>
+      <input id="q" type="search" name="q" value="{{ request.GET.q }}" placeholder="ZIP code or city">
+      <button class="btn" type="submit">Search</button>
+    </div>
+    <input type="hidden" name="lat" value="{{ request.GET.lat }}"><input type="hidden" name="lng" value="{{ request.GET.lng }}">
+    <button type="button" class="link-btn" data-locate>Use my location</button>
+    {% if notice %}<div class="alert alert-warning">{{ notice }}</div>{% endif %}
+    <div class="search-layout" style="display:grid;gap:24px">
+      <details class="filter-toggle card" {% if has_filters %}open{% endif %}>
+        <summary>Filters and sort</summary>
+        <div class="filters mt-1">
+          <div><label for="distance">Distance</label><select id="distance" name="distance">
+            <option value="5" {% if request.GET.distance == "5" %}selected{% endif %}>Within 5 miles</option>
+            <option value="10" {% if request.GET.distance == "10" %}selected{% endif %}>Within 10 miles</option>
+            <option value="25" {% if request.GET.distance == "25" or not request.GET.distance %}selected{% endif %}>Within 25 miles</option></select></div>
+          <div><label for="sort">Sort by</label><select id="sort" name="sort">
+            <option value="best" {% if request.GET.sort == "best" or not request.GET.sort %}selected{% endif %}>Best match</option>
+            <option value="rating" {% if request.GET.sort == "rating" %}selected{% endif %}>Highest rated</option>
+            <option value="nearest" {% if request.GET.sort == "nearest" %}selected{% endif %}>Nearest</option>
+            <option value="price" {% if request.GET.sort == "price" %}selected{% endif %}>Lowest price</option>
+            <option value="soonest" {% if request.GET.sort == "soonest" %}selected{% endif %}>Soonest available</option></select></div>
+          <div><label for="price_min">Min price ($)</label><input id="price_min" type="number" name="price_min" min="0" value="{{ request.GET.price_min }}" inputmode="numeric"></div>
+          <div><label for="price_max">Max price ($)</label><input id="price_max" type="number" name="price_max" min="0" value="{{ request.GET.price_max }}" inputmode="numeric"></div>
+          <div><label for="age">Player age group</label><select id="age" name="age"><option value="">Any</option>{% for a in ages %}<option value="{{ a }}" {% if request.GET.age == a|stringformat:"d" %}selected{% endif %}>U{{ a }}</option>{% endfor %}</select></div>
+          <div><label for="specialty">Position or specialty</label><select id="specialty" name="specialty"><option value="">Any</option>{% for v, l in specialties %}<option value="{{ v }}" {% if request.GET.specialty == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div><label for="gender">Coach gender</label><select id="gender" name="gender"><option value="">Any</option><option value="woman" {% if request.GET.gender == "woman" %}selected{% endif %}>Woman</option><option value="man" {% if request.GET.gender == "man" %}selected{% endif %}>Man</option></select></div>
+          <div><label for="university">University</label><select id="university" name="university"><option value="">Any</option>{% for u in universities %}<option {% if request.GET.university == u %}selected{% endif %}>{{ u }}</option>{% endfor %}</select></div>
+          <div><label for="day">Day of week</label><select id="day" name="day"><option value="">Any day</option>{% for n, l in weekdays %}<option value="{{ n }}" {% if request.GET.day == n|stringformat:"d" %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div><label for="rating">Minimum rating</label><select id="rating" name="rating"><option value="">Any</option><option value="4" {% if request.GET.rating == "4" %}selected{% endif %}>4+ stars</option><option value="4.5" {% if request.GET.rating == "4.5" %}selected{% endif %}>4.5+ stars</option></select></div>
+          <div class="wide row"><button class="btn" type="submit">Apply</button>{% if has_filters %}<a href="?q={{ request.GET.q|urlencode }}&lat={{ request.GET.lat }}&lng={{ request.GET.lng }}">Clear filters</a>{% endif %}</div>
+        </div>
+      </details>
+      <div>
+        <p class="muted" aria-live="polite">{{ count }} coach{{ count|pluralize:"es" }}{% if place_label %} near {{ place_label }}{% endif %}. Every coach is background-checked and roster-verified.</p>
+        <div class="stack">
+          {% for r in results %}{% with c=r.coach %}{% include "core/_coach_card.html" %}{% endwith %}
+          {% empty %}
+          <div class="card"><h3>No coaches match yet</h3><p class="mb-1">Try a wider distance, fewer filters, or a nearby ZIP code.</p>{% if has_filters %}<a href="?q={{ request.GET.q|urlencode }}">Clear all filters</a>{% endif %}</div>
+          {% endfor %}
+        </div>
+        {% if page.has_other_pages %}<div class="row mt-2">{% if page.has_previous %}<a class="btn btn-ghost" href="{% querystring page=page.previous_page_number %}">Previous</a>{% endif %}<span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="btn btn-ghost" href="{% querystring page=page.next_page_number %}">Next</a>{% endif %}</div>{% endif %}
+      </div>
+    </div>
+  </form>
+</div>
+<style>@media (min-width:960px){.search-layout{grid-template-columns:280px minmax(0,1fr)!important;align-items:start}}</style>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Site content{% endblock %}
+{% block owner %}
+<h1>Site content</h1>
+<p class="muted">Edit the home page, founders, FAQ and policy pages without a developer.</p>
+<div class="layout-side">
+  <section class="card"><h2>Home page and mission</h2><form method="post" class="form">{% csrf_token %}{% include "core/_form.html" %}<button class="btn">Save</button></form></section>
+  <div class="stack">
+    <section class="card"><div class="row-between"><h2 class="mb-0">Founders</h2><a class="btn btn-outline" href="{% url 'owner:add_object' 'founder' %}">Add</a></div><ul class="list mt-1">{% for f in founders %}<li><a href="{% url 'owner:edit_object' 'founder' f.pk %}">{{ f.name }}</a> <span class="muted small">{{ f.role_title }}</span></li>{% empty %}<li class="muted">None yet.</li>{% endfor %}</ul></section>
+    <section class="card"><h2>Featured coaches</h2><ul class="list">{% for c in featured %}<li><a href="{% url 'owner:coach' c.pk %}">{{ c.user.get_full_name }}</a> <span class="small muted">{{ c.featured_highlight }}</span></li>{% empty %}<li class="muted">None. Tick "Is featured" on a coach's record.</li>{% endfor %}</ul><p class="small muted mb-0">Choose on each coach's record, under Verification.</p></section>
+  </div>
+</div>
+<section class="card mt-2"><div class="row-between"><h2 class="mb-0">FAQ</h2><a class="btn btn-outline" href="{% url 'owner:add_object' 'faq' %}">Add question</a></div><ul class="list mt-1">{% for f in faqs %}<li><a href="{% url 'owner:edit_object' 'faq' f.pk %}">{{ f.question }}</a> <span class="badge">{{ f.get_audience_display }}</span></li>{% endfor %}</ul></section>
+<section class="card mt-2"><h2>Policies, agreements and waivers</h2><p class="small muted">A lawyer should write the final text. Saving as a new version makes everyone it applies to accept again (waivers: re-sign at the next booking).</p>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Type</th><th>Applies to</th><th>Version</th><th>Must accept</th><th>Updated</th></tr></thead><tbody>{% for d in docs %}<tr class="clickable" data-href="{% url 'owner:edit_legal' d.pk %}"><td><a href="{% url 'owner:edit_legal' d.pk %}">{{ d.title }}</a></td><td>{{ d.get_kind_display }}</td><td>{{ d.get_audience_display }}</td><td>{{ d.version }}</td><td>{{ d.requires_acceptance|yesno:"Yes,No" }}</td><td>{{ d.updated_at|date:"M j, Y" }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

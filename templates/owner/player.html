@@ -1,0 +1,12 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ p }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:family' p.family.pk %}">← {{ p.family.user.get_full_name }}'s family</a></p>
+<h1>{{ p.first_name }} {{ p.last_name }} <span class="badge">{{ p.age_group }}</span></h1>
+<div class="grid grid-2">
+  <section class="card"><h2>Record</h2><dl class="kv"><dt>Birth year</dt><dd>{{ p.birth_year }}</dd><dt>Gender</dt><dd>{{ p.get_gender_display }}</dd><dt>Club</dt><dd>{{ p.club|default:"-" }}</dd><dt>Position</dt><dd>{{ p.get_position_display }}</dd><dt>Level</dt><dd>{{ p.get_level_display }}</dd><dt>Goals</dt><dd>{{ p.goals|default:"-" }}</dd><dt>Medical notes</dt><dd>{{ p.medical_notes|default:"None" }} <span class="small muted">(encrypted at rest; this view is logged)</span></dd><dt>Emergency contact</dt><dd>{{ p.emergency_contact_name }}, {{ p.emergency_contact_phone }}</dd></dl></section>
+  <section class="card"><h2>Waivers signed</h2><div class="table-wrap"><table class="table"><thead><tr><th>Document</th><th>Version</th><th>Signed by</th><th>When</th><th>IP</th><th>Photo consent</th></tr></thead><tbody>{% for w in waivers %}<tr><td>{{ w.document_slug }}</td><td>{{ w.document_version }}</td><td>{{ w.signer_name }}</td><td>{{ w.signed_at|et:"Y-m-d g:i A" }}</td><td>{{ w.ip_address|default:"" }}</td><td>{% if w.photo_consent is None %}-{% else %}{{ w.photo_consent|yesno:"Yes,No" }}{% endif %}</td></tr>{% empty %}<tr><td colspan="6" class="muted">None yet.</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+<section class="card mt-2"><h2>Sessions</h2><ul class="list small">{% for b in bookings %}<li><a href="{% url 'owner:booking' b.pk %}">#{{ b.pk }}</a> {{ b.start|et }} with {{ b.coach.public_name }} · {{ b.get_status_display }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+<details class="panel mt-2"><summary>Edit player</summary><form method="post" class="form">{% csrf_token %}{% include "core/_form.html" %}<button class="btn">Save</button></form></details>
+{% endblock %}

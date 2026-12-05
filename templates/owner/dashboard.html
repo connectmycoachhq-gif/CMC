@@ -1,0 +1,28 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Dashboard{% endblock %}
+{% block owner %}
+<div class="row-between"><h1 class="mb-0">Dashboard</h1>
+  <form method="post" action="{% url 'owner:run_jobs' %}">{% csrf_token %}<button class="btn btn-ghost" title="Expire requests, send reminders, auto-complete sessions, release payouts">Run scheduled jobs now</button></form></div>
+<p class="muted">{{ totals.coaches_live }} live coaches · {{ totals.families }} families · {{ totals.upcoming }} upcoming confirmed sessions</p>
+
+<h2 class="mt-3">Needs your attention</h2>
+<div class="grid grid-3">{% for label, n, link in queues %}<a class="card card-link card-tight row-between" href="{{ link }}"><span>{{ label }}</span><span class="badge {% if n %}badge-warn{% else %}badge-muted{% endif %}" style="font-size:1rem">{{ n }}</span></a>{% endfor %}</div>
+
+<div class="row-between mt-4"><h2 class="mb-0">{% if kind == "month" %}This month{% else %}This week{% endif %}</h2>
+  <div class="pills"><a class="pill {% if kind != 'month' %}is-active{% endif %}" href="?period=week">Weekly</a><a class="pill {% if kind == 'month' %}is-active{% endif %}" href="?period=month">Monthly</a></div></div>
+{% if current %}
+<div class="grid grid-4 mt-2">
+  {% include "owner/_stat.html" with label="Bookings" value=current.bookings prev=previous.bookings fmt="n" %}
+  {% include "owner/_stat.html" with label="Gross booking value" value=current.gbv prev=previous.gbv fmt="money" %}
+  {% include "owner/_stat.html" with label="Platform fee revenue" value=current.fees prev=previous.fees fmt="money" %}
+  {% include "owner/_stat.html" with label="Rebook rate within 30 days" value=current.rebook_rate prev=previous.rebook_rate fmt="pct" %}
+</div>
+{% endif %}
+<h2 class="mt-4">{% if kind == "month" %}By month{% else %}By week{% endif %}</h2>
+<div class="table-wrap"><table class="table">
+  <caption class="sr-only">Business metrics by {{ kind }}</caption>
+  <thead><tr><th>Period</th><th class="num">New families</th><th class="num">New coaches</th><th class="num">Bookings</th><th class="num">Completed</th><th class="num">Cancellations</th><th class="num">Gross booking value</th><th class="num">Fee revenue</th><th class="num">Refunds</th><th class="num">Avg booking</th><th class="num">Rebook in 30 days</th></tr></thead>
+  <tbody>{% for r in rows %}<tr><td class="nowrap">{{ r.label }}</td><td class="num">{{ r.new_families }}</td><td class="num">{{ r.new_coaches }}</td><td class="num">{{ r.bookings }}</td><td class="num">{{ r.completed }}</td><td class="num">{{ r.cancellations }}</td><td class="num">{{ r.gbv|money }}</td><td class="num">{{ r.fees|money }}</td><td class="num">{{ r.refunds|money }}</td><td class="num">{{ r.avg_booking|money }}</td><td class="num">{% if r.rebook_rate is not None %}{{ r.rebook_rate }}%{% else %}-{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="small muted mt-1">Gross booking value is card charges plus credit used. Rebook rate: of families with a session completed in the period, the share who booked again within 30 days.</p>
+{% endblock %}

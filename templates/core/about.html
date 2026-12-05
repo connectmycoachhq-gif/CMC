@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}About · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container container-narrow section">
+  <h1>About ConnectMyCoach</h1>
+  <h2>{{ site.mission_title }}</h2>
+  <p class="pre">{{ site.mission_text }}</p>
+  {% if founders %}<h2 class="mt-4">Founders</h2>
+  {% for f in founders %}<div class="card row mb-2" style="align-items:flex-start"><span class="avatar avatar-md">{% if f.photo %}<img src="{{ f.photo.url }}" alt="Photo of {{ f.name }}">{% else %}{{ f.name|slice:":1" }}{% endif %}</span>
+    <div style="flex:1;min-width:200px"><h3 class="mb-0">{{ f.name }}</h3><div class="muted small">{{ f.role_title }}</div>{% if f.soccer_background %}<p class="small mt-1 mb-1"><strong>{{ f.soccer_background }}</strong></p>{% endif %}<p class="mb-0">{{ f.bio }}</p></div></div>{% endfor %}{% endif %}
+  <h2 class="mt-4">Get in touch</h2>
+  <p>Email <a href="mailto:{{ site.contact_email }}">{{ site.contact_email }}</a> or <a href="{% url 'core:report' %}">send us a message</a>.</p>
+</div>
+{% endblock %}

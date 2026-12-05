@@ -1,0 +1,7 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ title }}{% endblock %}
+{% block owner %}
+{% if back %}<p><a href="{{ back }}">← Back</a></p>{% endif %}
+<h1>{{ title }}</h1>{% if intro %}<p class="muted">{{ intro }}</p>{% endif %}
+<form method="post" class="form card" style="max-width:760px" {% if multipart %}enctype="multipart/form-data"{% endif %}>{% csrf_token %}{% include "core/_form.html" %}<div class="row"><button class="btn">Save</button>{% if obj %}<button class="btn btn-ghost" name="action" value="delete" data-confirm="Delete this?" formnovalidate>Delete</button>{% endif %}</div></form>
+{% endblock %}

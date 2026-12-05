@@ -1,0 +1,1 @@
+<span class="avatar avatar-{{ size }}">{% if coach.photo %}<img src="{{ coach.photo.url }}" alt="Photo of {{ coach.public_name }}" loading="lazy" width="112" height="112">{% else %}<span aria-hidden="true">{{ coach.initials }}</span><span class="sr-only">{{ coach.public_name }}</span>{% endif %}</span>

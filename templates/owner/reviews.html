@@ -1,0 +1,15 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Reviews{% endblock %}
+{% block owner %}
+<h1>Reviews</h1>
+<form method="get" class="toolbar"><div class="field"><label for="q">Search</label><input id="q" type="search" name="q" value="{{ q }}"></div>
+  <div class="field"><label for="h">Visibility</label><select id="h" name="hidden"><option value="">All</option><option value="no" {% if request.GET.hidden == "no" %}selected{% endif %}>Visible</option><option value="yes" {% if request.GET.hidden == "yes" %}selected{% endif %}>Hidden</option></select></div>
+  <button class="btn">Apply</button><a class="btn btn-ghost" href="{% querystring export='csv' %}">Export CSV</a></form>
+<div class="stack">{% for r in reviews %}
+  <div class="card card-tight"><div class="row-between"><span><span class="stars">{{ r.stars|stars }}</span> for <a href="{% url 'owner:coach' r.coach.pk %}">{{ r.coach.user.get_full_name }}</a> by <a href="{% url 'owner:family' r.family.pk %}">{{ r.family.user.get_full_name }}</a> · <a href="{% url 'owner:booking' r.booking_id %}">booking #{{ r.booking_id }}</a></span><span class="small muted">{{ r.created_at|date:"M j, Y" }}</span></div>
+    <p class="mt-1 mb-1">{{ r.text|default:"(no text)" }}</p>{% if r.coach_reply %}<div class="reply small">Coach reply: {{ r.coach_reply }}</div>{% endif %}
+    {% if r.is_hidden %}<p class="small mt-1"><span class="badge badge-muted">Hidden</span> {{ r.hidden_reason }}</p>{% elif r.hidden_reason %}<p class="small muted mt-1">{{ r.hidden_reason }}</p>{% endif %}
+    <form method="post" class="row mt-1">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}"><label class="sr-only" for="why{{ r.pk }}">Reason</label><input id="why{{ r.pk }}" type="text" name="reason" placeholder="Reason (required to hide)" style="max-width:320px">
+      {% if r.is_hidden %}<button class="btn btn-outline" name="action" value="restore">Restore</button>{% else %}<button class="btn btn-ghost" name="action" value="hide">Hide</button>{% endif %}</form></div>
+{% empty %}<p class="muted">No reviews.</p>{% endfor %}</div>
+{% endblock %}

@@ -1,0 +1,13 @@
+<nav class="subnav" aria-label="My account">
+  <a href="{% url 'core:dashboard' %}" class="{% if request.path == '/dashboard/' %}is-active{% endif %}">Dashboard</a>
+  {% if user.is_family %}
+  <a href="{% url 'accounts:players' %}" class="{% active '/players' %}">Players</a>
+  <a href="{% url 'bookings:packages' %}" class="{% active '/packages' %}">My packages</a>
+  {% elif user.is_coach %}
+  <a href="{% url 'coaches:edit_profile' %}" class="{% active '/coach/' %}">Profile and settings</a>
+  {% if user.coach.slug %}<a href="{% url 'coaches:profile' user.coach.slug %}">View public profile</a>{% endif %}
+  {% endif %}
+  <a href="{% url 'messaging:inbox' %}" class="{% active '/messages' %}">Messages{% if unread_messages %}<span class="badge-dot">{{ unread_messages }}</span>{% endif %}</a>
+  <a href="{% url 'accounts:account' %}" class="{% active '/account' %}">Account</a>
+  {% if not viewing_as %}<form method="post" action="{% url 'accounts:logout' %}" class="subnav-form">{% csrf_token %}<button type="submit">Log out</button></form>{% endif %}
+</nav>

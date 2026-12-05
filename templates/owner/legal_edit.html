@@ -1,0 +1,9 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ doc.title }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:content' %}">← Site content</a></p>
+<h1>{{ doc.title }} <span class="badge">v{{ doc.version }}</span></h1>
+<form method="post" class="form card" style="max-width:860px">{% csrf_token %}{% include "core/_form.html" %}
+  <label class="check"><input type="checkbox" name="new_version" value="1"> <span>This is a material change: save as version {{ doc.version|add:1 }} and ask people to accept it again</span></label>
+  <button class="btn">Save</button></form>
+{% endblock %}

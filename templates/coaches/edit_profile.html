@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Your profile · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <div class="layout-side"><div>
+    <h1>Your public profile</h1>
+    <p class="muted">Families see your first name and last initial ({{ user.public_name }}). Your email, phone and home address are never shown.</p>
+    <form method="post" enctype="multipart/form-data" class="form card">{% csrf_token %}
+      {% if coach.photo %}<div class="row mb-2">{% avatar coach "md" %}<span class="small muted">Current photo</span></div>{% endif %}
+      {% include "accounts/_field.html" with field=form.photo %}
+      <div class="form-row">{% include "accounts/_field.html" with field=form.university %}{% include "accounts/_field.html" with field=form.team %}</div>
+      <div class="form-row">{% include "accounts/_field.html" with field=form.position %}{% include "accounts/_field.html" with field=form.class_year %}</div>
+      {% include "accounts/_field.html" with field=form.roster_url %}
+      {% include "accounts/_field.html" with field=form.gender %}
+      {% include "accounts/_field.html" with field=form.bio %}
+      {% include "accounts/_field.html" with field=form.highlights %}
+      <div class="form-row">{% include "accounts/_field.html" with field=form.age_min %}{% include "accounts/_field.html" with field=form.age_max %}</div>
+      {% include "accounts/_field.html" with field=form.levels %}
+      {% include "accounts/_field.html" with field=form.specialties %}
+      {% include "coaches/_save.html" %}
+    </form>
+  </div>
+  <aside class="card small"><h3>Tips</h3><ul class="ticks"><li>Use a friendly, well-lit photo of your face.</li><li>Lead your bio with what a session with you feels like.</li><li>Highlights: honors, youth club, ECNL or MLS NEXT history.</li></ul>
+  {% if coach.status == "approved" %}<p class="mb-0">Changes to your photo, university or bio go live straight away and are reviewed by our team.</p>{% endif %}</aside></div>
+</div>
+{% endblock %}

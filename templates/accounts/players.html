@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Players · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <div class="row-between"><h1 class="mb-0">Your players</h1><a class="btn" href="{% url 'accounts:player_add' %}">Add a player</a></div>
+  <p class="muted mt-1">Coaches see a player's first name, age group and notes only for confirmed sessions. Full names are never public.</p>
+  <div class="grid grid-2 mt-2">
+  {% for p in players %}
+    <div class="card"><div class="row-between"><h3 class="mb-0">{{ p.first_name }} {{ p.last_name }}</h3><span class="badge">{{ p.age_group }}</span></div>
+      <p class="muted mb-1">{{ p.get_level_display }} · {{ p.get_position_display }}{% if p.club %} · {{ p.club }}{% endif %}</p>
+      <p class="small mb-1">Emergency contact: {{ p.emergency_contact_name }}, {{ p.emergency_contact_phone }}</p>
+      <div class="row"><a class="btn btn-ghost" href="{% url 'accounts:player_edit' p.pk %}">Edit</a>
+        <form method="post" action="{% url 'accounts:player_remove' p.pk %}">{% csrf_token %}<button class="btn btn-ghost" data-confirm="Remove {{ p.first_name }}?">Remove</button></form></div></div>
+  {% empty %}<div class="card"><p class="mb-1"><strong>No players yet.</strong></p><p class="muted">Add your child to start booking. It takes about a minute.</p><a class="btn" href="{% url 'accounts:player_add' %}">Add a player</a></div>{% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Session on {{ b.start|et:"M j" }} · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% if role != "owner" %}{% include "core/_account_nav.html" %}{% else %}<p><a href="{% url 'owner:booking' b.pk %}">← Owner view of this booking</a></p>{% endif %}
+  <div class="layout-side"><div>
+    <div class="row-between"><h1 class="mb-0">{% if role == "coach" %}Session with {{ b.players_label }}{% else %}Training with {{ b.coach.public_name }}{% endif %}</h1><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></div>
+    <p class="muted mt-1">Booking #{{ b.pk }}</p>
+
+    {% if pending %}<div class="alert alert-info"><strong>{% if pending.proposed_by == user %}You proposed{% else %}{{ pending.proposed_by.public_name }} proposed{% endif %} moving this session to {{ pending.new_start|et }}.</strong>
+      {% if pending.proposed_by != user and not viewing_as %}<div class="row mt-1"><form method="post" action="{% url 'bookings:action' b.pk 'respond' %}">{% csrf_token %}<input type="hidden" name="proposal" value="{{ pending.pk }}"><button class="btn" name="answer" value="accept">Accept new time</button> <button class="btn btn-ghost" name="answer" value="decline">Keep original time</button></form></div>{% else %}<span class="small"> Waiting for a reply.</span>{% endif %}</div>{% endif %}
+
+    <div class="card mt-2"><dl class="kv">
+      <dt>When</dt><dd>{{ b.start|et:"l, F j, Y" }}<br>{{ b.start|et:"g:i A" }} to {{ b.end|et:"g:i A" }} ET ({{ b.length_minutes }} min)</dd>
+      <dt>Where</dt><dd>{{ b.location_label }}</dd>
+      <dt>Coach</dt><dd><a href="{{ b.coach.get_absolute_url }}">{{ b.coach.public_name }}</a>, {{ b.coach.university }}</dd>
+      <dt>Player</dt><dd>{% if role == "family" or role == "owner" %}{{ b.player }}{% if b.second_player %} and {{ b.second_player }}{% endif %}{% else %}{{ b.players_label }}{% endif %} · {{ b.player.age_group }} · {{ b.player.get_level_display }} · {{ b.player.get_position_display }}</dd>
+      <dt>Session</dt><dd>{{ b.get_session_type_display }}</dd>
+      {% if b.note %}<dt>Note</dt><dd class="pre">{{ b.note }}</dd>{% endif %}
+      {% if b.player.goals and role != "family" %}<dt>Goals</dt><dd>{{ b.player.goals }}</dd>{% endif %}
+    </dl></div>
+
+    {% if role == "coach" %}
+      {% if show_player_details %}<div class="card mt-2"><h3>Safety details</h3><p class="small muted">Shown only around confirmed sessions.</p><dl class="kv">
+        <dt>Emergency contact</dt><dd>{{ b.player.emergency_contact_name }}, <a href="tel:{{ b.player.emergency_contact_phone }}">{{ b.player.emergency_contact_phone }}</a></dd>
+        <dt>Medical notes</dt><dd>{{ b.player.medical_notes|default:"None" }}</dd>
+        {% if b.second_player %}<dt>{{ b.second_player.first_name }}</dt><dd>{{ b.second_player.emergency_contact_name }}, {{ b.second_player.emergency_contact_phone }}<br>{{ b.second_player.medical_notes|default:"No medical notes" }}</dd>{% endif %}</dl></div>
+      {% elif b.status == "confirmed" %}<p class="small muted mt-2">The emergency contact and any medical notes appear here 48 hours before the session.</p>{% endif %}
+    {% endif %}
+
+    {% if not viewing_as and role != "owner" %}
+    <div class="stack mt-3">
+      {% if role == "coach" and b.status == "requested" %}
+        <div class="card"><h3>Reply to this request</h3><p class="small">Expires {{ b.request_expires_at|et }}.</p>
+          <div class="row"><form method="post" action="{% url 'bookings:action' b.pk 'accept' %}">{% csrf_token %}<button class="btn btn-lg">Accept</button></form></div>
+          <form method="post" action="{% url 'bookings:action' b.pk 'decline' %}" class="form mt-2">{% csrf_token %}<div class="field"><label for="reason">Reason for declining (shared with the family)</label><input id="reason" type="text" name="reason"></div><button class="btn btn-ghost">Decline</button></form></div>
+      {% endif %}
+      {% if role == "coach" and b.status == "confirmed" and b.has_ended %}
+        <div class="card"><h3>How did it go?</h3><div class="row"><form method="post" action="{% url 'bookings:action' b.pk 'complete' %}">{% csrf_token %}<button class="btn">Mark complete</button></form>
+          <form method="post" action="{% url 'bookings:action' b.pk 'no_show' %}">{% csrf_token %}<button class="btn btn-ghost" data-confirm="Mark the family as a no-show? They won't be refunded.">Family didn't show</button></form></div></div>
+      {% endif %}
+
+      {% if can_review %}<div class="card" id="review"><h3>Leave a review</h3><form method="post" action="{% url 'bookings:action' b.pk 'review' %}" class="form">{% csrf_token %}
+        <fieldset><legend>Rating</legend><div class="choices inline">{% for n in "54321" %}<label class="check"><input type="radio" name="stars" value="{{ n }}" required> <span>{{ n }} ★</span></label>{% endfor %}</div></fieldset>
+        <div class="field"><label for="rtext">What should other parents know? (optional)</label><textarea id="rtext" name="text" rows="3" maxlength="1000"></textarea><div class="help">We show your first name and your player's age group, never your child's name.</div></div>
+        <button class="btn">Post review</button></form></div>{% endif %}
+      {% if review %}<div class="card"><h3>Your review</h3><span class="stars">{{ review.stars|stars }}</span><p>{{ review.text }}</p>{% if review.coach_reply %}<div class="reply"><strong>Coach reply:</strong> {{ review.coach_reply }}</div>{% endif %}</div>{% endif %}
+
+      {% if reschedule_options %}<details class="panel"><summary>Propose a new time</summary>
+        <form method="post" action="{% url 'bookings:action' b.pk 'propose' %}" class="form">{% csrf_token %}<p class="small">The other side accepts or declines in one tap.</p>
+          <div class="choices">{% for t in reschedule_options %}<label class="check"><input type="radio" name="new_start" value="{{ t.isoformat }}" required> <span>{{ t|et }}</span></label>{% endfor %}</div>
+          <button class="btn btn-outline mt-1">Send proposal</button></form></details>{% endif %}
+
+      {% if preview %}<details class="panel"><summary>Cancel this session</summary>
+        <p>{{ preview.1 }}</p>
+        <form method="post" action="{% url 'bookings:action' b.pk 'cancel' %}" class="form">{% csrf_token %}
+          <div class="field"><label for="creason">Reason (optional)</label><input id="creason" type="text" name="reason"></div>
+          {% if role == "coach" %}<label class="check"><input type="checkbox" name="weather" value="1"> <span>Weather or field closed (no penalty for you)</span></label>{% endif %}
+          <button class="btn btn-danger" data-confirm="Cancel this session?">Cancel session</button></form></details>{% endif %}
+
+      {% if can_report %}<details class="panel" id="report"><summary>Report a problem with this session</summary>
+        <form method="post" action="{% url 'bookings:action' b.pk 'report' %}" class="form">{% csrf_token %}<p class="small">Reporting pauses the coach's payout and alerts our team. You have 48 hours after the session is completed.</p>
+          <div class="field"><label for="desc">What happened?</label><textarea id="desc" name="description" rows="3" required></textarea></div>
+          {% if b.is_first_with_coach %}<label class="check"><input type="checkbox" name="satisfaction" value="1"> <span>This was our first session with this coach and we're unhappy: request a one-time satisfaction credit</span></label>{% endif %}
+          <button class="btn btn-outline">Send report</button></form></details>{% endif %}
+    </div>
+    {% endif %}
+    <p class="small mt-3"><a href="{% url 'core:report' %}?booking={{ b.pk }}">Report a concern about this booking</a></p>
+  </div>
+
+  <aside class="stack">
+    {% if gcal_link %}<div class="card"><h3>Add to calendar</h3><div class="row"><a class="btn btn-ghost" href="{{ gcal_link }}" target="_blank" rel="noopener">Google</a><a class="btn btn-ghost" href="{% url 'bookings:ics' b.pk %}">Apple</a><a class="btn btn-ghost" href="{{ outlook_link }}" target="_blank" rel="noopener">Outlook</a></div></div>{% endif %}
+    {% if role != "owner" %}<div class="card"><h3>Questions?</h3><a class="btn btn-outline btn-block" href="{% if role == 'family' %}{% url 'messaging:start' b.coach.slug %}{% else %}{% url 'messaging:inbox' %}{% endif %}">Message {% if role == "family" %}{{ b.coach.first_name }}{% else %}the family{% endif %}</a></div>{% endif %}
+    <div class="card"><h3>Payment</h3><table class="price-lines">
+      {% if role == "coach" %}<tr><td>Your share</td><td>{{ b.coach_share_cents|money }}</td></tr><tr><td>Status</td><td>{% if b.paid_out_at %}Paid {{ b.paid_out_at|et:"M j" }}{% elif b.payout_hold_until %}Releases {{ b.payout_hold_until|et:"M j, g:i A" }}{% else %}After completion{% endif %}</td></tr>
+      {% else %}
+        {% if b.package %}<tr><td>Paid with package</td><td>#{{ b.package_id }}</td></tr>{% else %}
+        <tr><td>Session</td><td>{{ b.price_cents|money }}</td></tr>{% if b.family_fee_cents %}<tr><td>Booking fee</td><td>{{ b.family_fee_cents|money }}</td></tr>{% endif %}
+        {% if b.credit_applied_cents %}<tr><td>Credit used</td><td>-{{ b.credit_applied_cents|money }}</td></tr>{% endif %}
+        <tr class="total"><td>{% if b.status == "requested" %}Card hold{% else %}Charged{% endif %}</td><td>{% if b.status == "requested" %}{{ b.total_cents|money }}{% else %}{{ b.charged_cents|money }}{% endif %}</td></tr>
+        {% if b.refunded_cents %}<tr><td>Refunded</td><td>{{ b.refunded_cents|money }}</td></tr>{% endif %}{% endif %}
+      {% endif %}</table></div>
+    <div class="card policy small"><strong>Cancellation policy:</strong> free up to {{ site.free_cancel_hours }} hours before; later cancellations and no-shows aren't refunded; coach cancellations are always refunded. <a href="{% url 'core:legal' 'cancellation-policy' %}">Full policy</a></div>
+  </aside></div>
+</div>
+{% endblock %}

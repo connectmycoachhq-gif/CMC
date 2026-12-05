@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log in · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section" style="max-width:460px">
+  <h1>Log in</h1>
+  <form method="post" class="form card">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    {% include "core/_form.html" %}
+    <button class="btn btn-lg btn-block">Log in</button>
+    <p class="mt-2 mb-0 center"><a href="{% url 'accounts:password_reset' %}">Forgot your password?</a></p>
+  </form>
+  <p class="center mt-2">New here? <a href="{% url 'accounts:signup' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Create an account</a></p>
+  <p class="center small muted">You'll stay logged in on this device for 30 days unless you log out.</p>
+</div>
+{% endblock %}

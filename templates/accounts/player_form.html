@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container container-narrow section">
+  <h1>{% if player %}Edit {{ player.first_name }}{% else %}Add a player{% endif %}</h1>
+  <p class="muted">We only ask for what a coach needs to run a safe session. Birth year only, never a full date of birth. No photos.</p>
+  <form method="post" class="form card">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}">
+    <div class="form-row">{% include "accounts/_field.html" with field=form.first_name %}{% include "accounts/_field.html" with field=form.last_name %}</div>
+    <div class="form-row">{% include "accounts/_field.html" with field=form.birth_year %}{% include "accounts/_field.html" with field=form.gender %}</div>
+    <div class="form-row">{% include "accounts/_field.html" with field=form.position %}{% include "accounts/_field.html" with field=form.level %}</div>
+    {% include "accounts/_field.html" with field=form.club %}
+    {% include "accounts/_field.html" with field=form.goals %}
+    <div class="form-row">{% include "accounts/_field.html" with field=form.emergency_contact_name %}{% include "accounts/_field.html" with field=form.emergency_contact_phone %}</div>
+    {% include "accounts/_field.html" with field=form.medical_notes %}
+    <button class="btn btn-lg">Save player</button>
+  </form>
+</div>
+{% endblock %}

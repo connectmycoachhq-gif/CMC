@@ -1,0 +1,4 @@
+<div class="stat"><p class="label">{{ label }}</p>
+  <p class="value">{% if fmt == "money" %}{{ value|money }}{% elif fmt == "pct" %}{% if value is not None %}{{ value }}%{% else %}-{% endif %}{% else %}{{ value }}{% endif %}</p>
+  <p class="delta">{% if prev is not None and value is not None %}{% if value > prev %}<span class="up">▲ up</span>{% elif value < prev %}<span class="down">▼ down</span>{% else %}No change{% endif %} vs previous ({% if fmt == "money" %}{{ prev|money }}{% elif fmt == "pct" %}{{ prev }}%{% else %}{{ prev }}{% endif %}){% else %}No earlier data{% endif %}</p>
+</div>

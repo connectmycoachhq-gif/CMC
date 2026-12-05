@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ coach.public_name }}, {{ coach.university }} soccer · ConnectMyCoach{% endblock %}
+{% block description %}Private soccer training with {{ coach.public_name }}, {{ coach.get_position_display }} at {{ coach.university }}. Verified NCAA D1 player in the DMV.{% endblock %}
+{% block content %}
+<div class="container section">
+  {% if is_self and not coach.is_public %}<div class="alert alert-info">This is a preview. Families can't see your profile until it's approved and verified.</div>{% endif %}
+  {% if user.is_owner and not coach.is_public %}<div class="alert alert-warning">Owner preview: this profile is not public ({{ coach.get_status_display }}{% if not coach.is_verified %}, not verified{% endif %}).</div>{% endif %}
+  <div class="layout-side">
+    <div>
+      <div class="profile-head">
+        {% avatar coach "lg" %}
+        <div class="who">
+          <h1 class="mb-0">{{ coach.public_name }}</h1>
+          <p class="mb-1" style="font-size:1.1rem">{{ coach.get_position_display }} · {{ coach.university }} {{ coach.get_team_display }}</p>
+          <div class="row small">{% rating_badge coach %}{% if coach.is_verified %}<span class="badge badge-verified">✓ Background-checked and roster-verified</span>{% endif %}<span class="muted">{{ coach.class_year }}</span></div>
+          <div class="row mt-2">
+            {% if user.is_family %}<a class="btn btn-outline" href="{% url 'messaging:start' coach.slug %}">Message {{ coach.first_name }}</a>{% elif not user.is_authenticated %}<a class="btn btn-outline" href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}">Message {{ coach.first_name }}</a>{% endif %}
+            <a class="btn btn-ghost" href="#book">See open times</a>
+          </div>
+        </div>
+      </div>
+
+      <section class="mt-3"><h2>About {{ coach.first_name }}</h2><p class="pre">{{ coach.bio }}</p>
+        {% if coach.highlight_list %}<h3>Playing highlights</h3><ul class="ticks">{% for h in coach.highlight_list %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+      </section>
+
+      <section class="mt-3 grid grid-2">
+        <div><h3>Coaches</h3><ul class="tags"><li>{{ coach.ages_label }}</li>{% for l in coach.level_labels %}<li>{{ l }}</li>{% endfor %}</ul></div>
+        {% if coach.specialty_labels %}<div><h3>Specialties</h3><ul class="tags">{% for s in coach.specialty_labels %}<li>{{ s }}</li>{% endfor %}</ul></div>{% endif %}
+      </section>
+
+      <section class="mt-3"><h2>Where {{ coach.first_name }} trains</h2>
+        <ul class="list">{% for f in fields %}<li><strong>{{ f.name }}</strong><br><span class="muted">{{ f.city }}, {{ f.state }} {{ f.zip_code }}</span></li>{% endfor %}
+        {% if coach.allows_family_location %}<li><strong>Your location</strong><br><span class="muted">Within {{ coach.travel_radius_miles }} miles of {{ coach.first_name }}'s home area</span></li>{% endif %}</ul>
+      </section>
+
+      <section class="mt-3" id="book"><h2>Book a session</h2>
+        {% if coach.session_types|length > 1 %}<div class="pills mb-1" role="group" aria-label="Session type">{% for t, label in coach.session_types %}<a class="pill {% if t == session_type %}is-active{% endif %}" href="?type={{ t }}&length={{ length }}#book">{{ label }}</a>{% endfor %}</div>{% endif %}
+        {% if lengths|length > 1 %}<div class="pills mb-2" role="group" aria-label="Session length">{% for n in lengths %}<a class="pill {% if n == length %}is-active{% endif %}" href="?type={{ session_type }}&length={{ n }}#book">{{ n }} min</a>{% endfor %}</div>{% endif %}
+        <div class="row-between mb-1">
+          <strong>{{ week_start|date:"M j" }} to {{ week_end|date:"M j" }}</strong>
+          <div class="row">{% if week > 0 %}<a class="btn btn-ghost" href="?type={{ session_type }}&length={{ length }}&week={{ week|add:'-1' }}#book">← Earlier</a>{% endif %}{% if week < 3 %}<a class="btn btn-ghost" href="?type={{ session_type }}&length={{ length }}&week={{ week|add:'1' }}#book">Later →</a>{% endif %}</div>
+        </div>
+        <div class="week">
+          {% for day, times in week_slots.items %}
+          <div class="day"><h4>{{ day|date:"D M j" }}</h4>
+            {% if times %}<div class="slots">{% for t in times %}<a class="slot" href="{% url 'bookings:details' coach.slug %}?start={{ t.isoformat|urlencode }}&length={{ length }}&type={{ session_type }}" aria-label="Book {{ t|et:'l F j, g:i A' }}">{{ t|et:"g:i A" }}</a>{% endfor %}</div>
+            {% else %}<span class="none">No open times</span>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% if not has_any_slot %}<p class="muted mt-1">No open times this week. {% if week < 3 %}<a href="?type={{ session_type }}&length={{ length }}&week={{ week|add:'1' }}#book">Try next week</a> or {% endif %}message {{ coach.first_name }}.</p>{% endif %}
+        <p class="small muted mt-1">All times are US Eastern. {% if coach.booking_mode == "request" %}{{ coach.first_name }} confirms each request within 12 hours; your card is only charged once they accept.{% else %}Sessions confirm instantly.{% endif %}</p>
+      </section>
+
+      <section class="mt-4"><h2>Reviews</h2>
+        {% if coach.rating_count %}<p><span class="stars" aria-hidden="true">{{ coach.rating_avg|stars }}</span> <strong>{{ coach.rating_avg|floatformat:1 }}</strong> from {{ coach.rating_count }} review{{ coach.rating_count|pluralize }}</p>{% endif %}
+        <div>{% for r in reviews %}<div class="review"><div class="row-between"><span class="stars" aria-label="{{ r.stars }} out of 5 stars">{{ r.stars|stars }}</span><span class="muted small">{{ r.created_at|date:"M Y" }}</span></div>
+          {% if r.text %}<p class="mt-1 mb-1">{{ r.text }}</p>{% endif %}<div class="small muted">{{ r.author_label }}</div>
+          {% if r.coach_reply %}<div class="reply"><strong>{{ coach.first_name }} replied:</strong> {{ r.coach_reply }}</div>{% endif %}</div>
+        {% empty %}<p class="muted">{{ coach.first_name }} is new to ConnectMyCoach, so there are no reviews yet.</p>{% endfor %}</div>
+      </section>
+      <p class="small mt-3"><a href="{% url 'core:report' %}?coach={{ coach.slug }}">Report a concern about this coach</a></p>
+    </div>
+
+    <aside class="stack sticky">
+      <div class="card"><h3>Rates</h3>
+        <table class="price-lines">{% for row in coach.rate_table %}{% for n, p in row.prices %}{% if p %}<tr><td>{{ row.label }}, {{ n }} min</td><td><strong>{{ p|money }}</strong></td></tr>{% endif %}{% endfor %}{% endfor %}</table>
+        {% if quote and quote.fee_cents and quote.family_cents != quote.price_cents %}<p class="small muted mt-1 mb-0">Plus a {{ site.platform_fee_pct|floatformat:"0" }}% booking fee, shown before you pay.</p>{% endif %}
+      </div>
+      {% if packs %}<div class="card"><h3>Packages</h3>
+        <ul class="list">{% for p in packs %}<li><strong>{{ p.sessions }} sessions, {{ p.total_price_cents|money }}</strong><br><span class="small">{{ p.length_minutes }} min {{ p.get_session_type_display }} · {{ p.per_session_cents|money }} each{% if p.saving_cents %} · <span style="color:var(--ok);font-weight:700">save {{ p.saving_cents|money }}</span>{% endif %}</span><br><span class="small muted">Use within {{ p.expiry_days }} days</span></li>{% endfor %}</ul>
+        <p class="small muted mb-0">Choose a package when you book your first session.</p></div>{% endif %}
+      {% if my_packs %}<div class="card"><h3>Your packages</h3>{% for p in my_packs %}<p class="mb-0">{{ p.sessions_left }} of {{ p.sessions_total }} sessions left · expires {{ p.expires_at|date:"M j" }}</p>{% endfor %}</div>{% endif %}
+      <div class="card policy"><h3>Cancellation policy</h3><p class="mb-1">Free cancellation up to {{ site.free_cancel_hours }} hours before. Later cancellations and no-shows aren't refunded. If {{ coach.first_name }} cancels, you get a full refund.</p><a href="{% url 'core:legal' 'cancellation-policy' %}">Full policy</a></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

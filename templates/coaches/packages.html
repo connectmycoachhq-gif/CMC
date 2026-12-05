@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Packages · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <h1>Session packages</h1>
+  <p class="muted">Packs lock in repeat sessions. Families pay up front; you're paid for each session after it's completed.</p>
+  <div class="layout-side"><div>
+    <div class="card"><h2>Your packages</h2>
+      <ul class="list">{% for o in offers %}<li class="row-between"><div><strong>{{ o.sessions }} × {{ o.length_minutes }} min {{ o.get_session_type_display }}: {{ o.total_price_cents|money }}</strong><br>
+        <span class="small muted">{{ o.per_session_cents|money }} per session{% if o.saving_cents %}, saves {{ o.saving_cents|money }} ({{ o.discount_pct }}%){% endif %} · expires {{ o.expiry_days }} days after purchase</span></div>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ o.pk }}"><button class="btn btn-ghost">{% if o.is_active %}Hide{% else %}Show{% endif %}</button></form></li>
+      {% empty %}<li class="muted">No packages yet.</li>{% endfor %}</ul></div>
+  </div>
+  <div class="card"><h2>Add a package</h2><form method="post" class="form">{% csrf_token %}{% include "core/_form.html" %}<button class="btn">Add package</button></form></div></div>
+  <p class="mt-3"><a class="btn btn-outline" href="{{ next_step }}">Continue to payouts →</a></p>
+</div>
+{% endblock %}

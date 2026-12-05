@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container section">
+  <h1>Development outbox</h1>
+  <p class="muted">Only visible while DEBUG is on. Every email and text the site sends is listed here, so you can click verification links without a mail server.</p>
+  {% for n in items %}<details class="panel"{% if forloop.first %} open{% endif %}><summary>{{ n.get_channel_display }} to {{ n.to }}: {{ n.subject|default:n.event }} <span class="muted small" style="margin-left:8px">{{ n.created_at|et }}</span></summary><div class="pre small">{{ n.body|urlize }}</div></details>{% empty %}<p>Nothing sent yet.</p>{% endfor %}
+</div>
+{% endblock %}

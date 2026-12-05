@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Availability · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <h1>Availability</h1>
+  <div class="layout-side"><div>
+    <form method="post" class="form">{% csrf_token %}
+      <div class="card mb-2"><h2>Weekly hours</h2><p class="small muted">Families can book any slot inside these windows. All times are US Eastern.</p>
+        {{ rules.management_form }}
+        {% if rules.non_form_errors %}<div class="alert alert-error">{{ rules.non_form_errors|join:" " }}</div>{% endif %}
+        {% for r in rules %}{% for h in r.hidden_fields %}{{ h }}{% endfor %}
+          {% if r.non_field_errors %}<div class="alert alert-error">{{ r.non_field_errors|join:" " }}</div>{% endif %}
+          <div class="form-row form-row-3">{% include "core/_field.html" with field=r.weekday %}{% include "core/_field.html" with field=r.start_time %}{% include "core/_field.html" with field=r.end_time %}</div>
+          {% if r.instance.pk %}{% include "core/_field.html" with field=r.DELETE %}{% endif %}<hr class="divider">
+        {% endfor %}
+        <p class="small muted">Need more rows? Save, and two new empty rows appear.</p>
+      </div>
+      <div class="card mb-2"><h2>Notice and travel time</h2>{% include "core/_form.html" with form=settings_form %}</div>
+      {% include "coaches/_save.html" %}
+    </form>
+    <div class="card mt-3"><h2>Block specific dates</h2><p class="small muted">Exams, away games, vacations.</p>
+      <form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="block">
+        <div class="form-row">{% include "core/_form.html" with form=block_form %}</div><button class="btn btn-outline">Block date</button></form>
+      {% if blocked %}<ul class="list mt-2">{% for b in blocked %}<li class="row-between"><span><strong>{{ b.date|date:"D, M j, Y" }}</strong>{% if b.note %} <span class="muted">({{ b.note }})</span>{% endif %}</span>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="unblock"><input type="hidden" name="id" value="{{ b.pk }}"><button class="btn btn-ghost">Unblock</button></form></li>{% endfor %}</ul>{% endif %}
+    </div>
+  </div>
+  <aside class="stack">
+    <div class="card"><h3>Google Calendar</h3>
+      {% if coach.gcal_connected %}<p class="mb-1"><span class="badge badge-ok">Connected</span></p><p class="small">Busy times on your calendar hide those slots here; new sessions are added to your calendar. Last synced {{ coach.gcal_last_sync|timesince|default:"never" }} ago.</p>
+        <form method="post" action="{% url 'coaches:gcal_disconnect' %}">{% csrf_token %}<button class="btn btn-ghost">Disconnect</button></form>
+      {% else %}<p class="small">Strongly recommended: we read only your busy times (never event titles) and add each booking to your calendar.</p>
+        <a class="btn btn-outline" href="{% url 'coaches:gcal_connect' %}">Connect Google Calendar</a>{% if not gcal_ready %}<p class="small muted mt-1 mb-0">Not switched on for this site yet.</p>{% endif %}{% endif %}
+    </div>
+    <div class="card"><h3>What families see this week</h3>
+      {% for day, times in preview.items %}<p class="small mb-1"><strong>{{ day|date:"D M j" }}:</strong> {% if times %}{{ times|length }} open 60-min slot{{ times|length|pluralize }} from {{ times.0|et:"g:i A" }}{% else %}<span class="muted">none</span>{% endif %}</p>{% endfor %}
+    </div>
+  </aside></div>
+</div>
+{% endblock %}

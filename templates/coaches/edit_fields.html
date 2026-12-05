@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Fields · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "coaches/_steps.html" %}
+  <h1>Fields and travel</h1>
+  <p class="muted">Add up to 5 public fields or parks where you train. Families see the field name and city.</p>
+  <form method="post" class="form">{% csrf_token %}
+    <div class="card mb-2">{% include "core/_form.html" with form=travel %}</div>
+    {{ formset.management_form }}
+    {% if formset.non_form_errors %}<div class="alert alert-error">{{ formset.non_form_errors|join:" " }}</div>{% endif %}
+    {% for f in formset %}
+    <div class="card mb-2"><h3>{% if f.instance.pk %}{{ f.instance.name }}{% else %}Add a field{% endif %}</h3>
+      {% for h in f.hidden_fields %}{{ h }}{% endfor %}
+      <div class="form-row">{% include "core/_field.html" with field=f.name %}{% include "core/_field.html" with field=f.address %}</div>
+      <div class="form-row">{% include "core/_field.html" with field=f.city %}{% include "core/_field.html" with field=f.zip_code %}</div>
+      {% if f.instance.pk %}{% include "core/_field.html" with field=f.DELETE %}{% endif %}
+    </div>
+    {% endfor %}
+    {% include "coaches/_save.html" %}
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}How it works · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container container-narrow section">
+  <h1>How ConnectMyCoach works</h1>
+  <p class="muted">Private training with NCAA Division I soccer players, booked and paid in one place.</p>
+  <ol class="stack" style="padding-left:20px">
+    <li><strong>Search near you.</strong> Enter a ZIP code or city in Northern Virginia, DC or Maryland. Filter by price, age, position, day of week and rating.</li>
+    <li><strong>Pick a coach and a time.</strong> Every profile shows the coach's university, position, playing highlights, fields, rates and the next 4 weeks of open times.</li>
+    <li><strong>Book and pay.</strong> Choose your player, the field and a single session or a package. Sign a short waiver the first time. Pay by card.</li>
+    <li><strong>Train.</strong> Meet at the field. You can message your coach on the site any time; parents are always part of the conversation.</li>
+    <li><strong>Review and rebook.</strong> After the session, leave a review and book again in one tap.</li>
+  </ol>
+  <h2 class="mt-4">Safety comes first</h2>
+  <ul class="ticks">
+    <li>Every coach passes a background check, renewed every 12 months.</li>
+    <li>We verify each coach on their university's official roster and check a photo ID.</li>
+    <li>Coaches complete abuse-prevention training.</li>
+    <li>Messages always go between a parent and a coach. Children never have accounts.</li>
+    <li>Coaches are paid only after the session happens, so refunds are always possible.</li>
+  </ul>
+  <h2 class="mt-4">Cancellations</h2>
+  <p>Cancel {{ site.free_cancel_hours }} or more hours before a session for a full refund. Later cancellations aren't refunded. If your coach cancels, you always get a full refund. <a href="{% url 'core:legal' 'cancellation-policy' %}">Read the full policy</a>.</p>
+  {% if faqs %}<h2 class="mt-4">Common questions</h2>{% for f in faqs %}<details class="panel"><summary>{{ f.question }}</summary><p class="mb-0">{{ f.answer }}</p></details>{% endfor %}<p><a href="{% url 'core:faq' %}">All questions →</a></p>{% endif %}
+  <p class="mt-3"><a class="btn btn-lg" href="{% url 'coaches:search' %}">Find a coach</a></p>
+</div>
+{% endblock %}

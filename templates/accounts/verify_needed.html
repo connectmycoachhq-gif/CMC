@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Confirm your email · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section" style="max-width:520px">
+  <h1>Check your email</h1>
+  <p>We sent a link to <strong>{{ user.email }}</strong>. Click it to confirm your address{% if user.is_family %} and start booking{% else %} and continue your application{% endif %}.</p>
+  <form method="post">{% csrf_token %}<input type="hidden" name="next" value="{{ next }}"><button class="btn btn-outline">Send the link again</button></form>
+  {% if latest %}<div class="alert alert-info mt-3"><strong>Development mode:</strong> email isn't connected yet, so here's the email we would have sent:<div class="pre small mt-1">{{ latest.body|urlize }}</div></div>{% endif %}
+  <p class="small muted mt-3">Tip: you can explore {% if user.is_family %}coaches{% else %}your profile settings{% endif %} while you wait, but {% if user.is_family %}booking{% else %}submitting for approval{% endif %} needs a confirmed email.</p>
+</div>
+{% endblock %}

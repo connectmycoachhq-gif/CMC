@@ -1,0 +1,10 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Owners{% endblock %}
+{% block owner %}
+<h1>Owner accounts</h1>
+<p class="muted">Owner accounts can't be created by signing up. New owners get an email to set a password, then must set up two-step verification. Narrower admin roles (for example, support-only) are planned for later.</p>
+<div class="grid grid-2">
+  <section class="card"><h2>Current owners</h2><ul class="list">{% for o in owners %}<li>{{ o.get_full_name }} · {{ o.email }} · 2-step {{ o.totp_confirmed|yesno:"set up,not set up yet" }}</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Add an owner</h2><form method="post" class="form">{% csrf_token %}{% include "core/_form.html" %}<button class="btn">Create owner account</button></form></section>
+</div>
+{% endblock %}

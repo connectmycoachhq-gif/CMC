@@ -1,0 +1,57 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Booking #{{ b.pk }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:bookings' %}">← Bookings</a></p>
+<div class="row-between"><h1 class="mb-0">Booking #{{ b.pk }}</h1><span class="badge badge-{{ b.status_tone }}" style="font-size:.95rem">{{ b.get_status_display }}</span></div>
+{% if b.status == "issue_reported" %}<div class="alert alert-error mt-2"><strong>Issue reported {{ b.issue_reported_at|et }}{% if b.issue_is_satisfaction_claim %} (first-session satisfaction credit request){% endif %}:</strong> {{ b.issue_description }}<br>The coach payout is paused until you resolve it below.</div>{% endif %}
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Session</h2><dl class="kv">
+    <dt>When</dt><dd>{{ b.start|et:"l, F j, Y g:i A" }} to {{ b.end|et:"g:i A" }} ET</dd>
+    <dt>Coach</dt><dd><a href="{% url 'owner:coach' b.coach.pk %}">{{ b.coach.user.get_full_name }}</a></dd>
+    <dt>Family</dt><dd><a href="{% url 'owner:family' b.family.pk %}">{{ b.family.user.get_full_name }}</a></dd>
+    <dt>Player</dt><dd><a href="{% url 'owner:player' b.player.pk %}">{{ b.player }}</a>{% if b.second_player %} and <a href="{% url 'owner:player' b.second_player.pk %}">{{ b.second_player }}</a>{% endif %}</dd>
+    <dt>Type</dt><dd>{{ b.get_session_type_display }}, {{ b.length_minutes }} min</dd>
+    <dt>Where</dt><dd>{{ b.location_label }}</dd>
+    {% if b.note %}<dt>Note</dt><dd>{{ b.note }}</dd>{% endif %}
+    <dt>Created</dt><dd>{{ b.created_at|et }}</dd>
+    {% if b.confirmed_at %}<dt>Confirmed</dt><dd>{{ b.confirmed_at|et }}</dd>{% endif %}
+    {% if b.completed_at %}<dt>Completed</dt><dd>{{ b.completed_at|et }}</dd>{% endif %}
+    {% if b.cancelled_at %}<dt>Cancelled</dt><dd>{{ b.cancelled_at|et }} · {{ b.get_cancel_kind_display }}{% if b.cancel_reason %}: {{ b.cancel_reason }}{% endif %}</dd>{% endif %}
+    {% if b.package %}<dt>Package</dt><dd><a href="{% url 'owner:package' b.package_id %}">#{{ b.package_id }}</a> (session {{ b.package_session_consumed|yesno:"used,returned" }})</dd>{% endif %}
+  </dl><p class="small mt-2 mb-0"><a href="{{ b.get_absolute_url }}">Open the booking page as participants see it</a></p></section>
+  <section class="card"><h2>Money</h2><table class="price-lines">
+    <tr><td>Coach price</td><td>{{ b.price_cents|money }}</td></tr><tr><td>Platform fee</td><td>{{ b.fee_cents|money }}</td></tr><tr><td>Family total</td><td>{{ b.total_cents|money }}</td></tr>
+    <tr><td>Credit applied</td><td>{{ b.credit_applied_cents|money }}</td></tr><tr><td>Charged to card</td><td>{{ b.charged_cents|money }}</td></tr><tr><td>Refunded</td><td>{{ b.refunded_cents|money }}</td></tr>
+    <tr class="total"><td>Coach share</td><td>{{ b.coach_share_cents|money }}</td></tr>
+    <tr><td>Payout</td><td>{% if b.paid_out_at %}Sent {{ b.paid_out_at|et:"M j" }} ({{ b.payout_ref }}){% elif b.payout_hold_until %}Held until {{ b.payout_hold_until|et:"M j g:i A" }}{% else %}Not yet due{% endif %}</td></tr></table></section>
+</div>
+
+<section class="card mt-2"><h2>Transactions</h2><div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Type</th><th class="num">Amount</th><th class="num">Fee</th><th>Processor ID</th><th>Note</th></tr></thead><tbody>
+  {% for t in txns %}<tr><td>{{ t.created_at|et:"Y-m-d g:i A" }}</td><td>{{ t.get_kind_display }}</td><td class="num">{{ t.amount_cents|money }}</td><td class="num">{% if t.fee_cents %}{{ t.fee_cents|money }}{% endif %}</td><td>{{ t.processor_ref }}</td><td>{{ t.note }}</td></tr>{% empty %}<tr><td colspan="6" class="muted">No transactions (paid with a package or not yet charged).</td></tr>{% endfor %}</tbody></table></div></section>
+
+<h2 class="mt-3">Actions</h2>
+<div class="grid grid-2">
+  {% if b.status == "issue_reported" %}<details class="panel" open><summary>Resolve the reported issue</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="resolve">
+    <div class="form-row"><div class="field"><label for="rf">Refund to family ($)</label><input id="rf" type="number" step="0.01" min="0" name="refund" value="{% if b.issue_is_satisfaction_claim %}{{ b.total_cents|dollars }}{% else %}0{% endif %}"><div class="help">Max to card {{ b.refundable_cents|money }}</div></div>
+      <div class="field"><label for="po">Pay coach ($)</label><input id="po" type="number" step="0.01" min="0" name="payout" value="{{ b.coach_share_cents|dollars }}"><div class="help">The coach's share was {{ b.coach_share_cents|money }}.</div></div></div>
+    <label class="check"><input type="checkbox" name="as_credit" value="1" {% if b.issue_is_satisfaction_claim %}checked{% endif %}> <span>Give the refund as account credit (satisfaction credit)</span></label>
+    <div class="field"><label for="rn">Note to family</label><input id="rn" type="text" name="note"></div><button class="btn">Resolve</button></form></details>{% endif %}
+  {% if b.status == "requested" or b.status == "confirmed" %}<details class="panel"><summary>Cancel this booking</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="cancel">
+    <div class="field"><label for="cr">Reason</label><input id="cr" type="text" name="reason"></div>
+    <div class="field"><label for="cra">Refund to card ($), blank = full refund</label><input id="cra" type="number" step="0.01" min="0" name="refund"></div>
+    <label class="check"><input type="checkbox" name="pay_coach" value="1"> <span>Still pay the coach (partial refunds only)</span></label>
+    <button class="btn btn-danger" data-confirm="Cancel this booking and notify both sides?">Cancel booking</button></form></details>
+  <details class="panel"><summary>Move to a new time</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="move"><div class="field"><label for="ns">New start (ET)</label><input id="ns" type="datetime-local" name="new_start" required></div><p class="small muted">Owner override: skips the availability check. Both sides are notified.</p><button class="btn btn-outline">Move</button></form></details>{% endif %}
+  {% if b.charged_cents %}<details class="panel"><summary>Refund</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="refund">
+    <div class="field"><label for="ra">Amount ($)</label><input id="ra" type="number" step="0.01" min="0" name="amount" value="{{ b.refundable_cents|dollars }}"><div class="help">Up to {{ b.refundable_cents|money }} can go back to the card.</div></div>
+    <div class="field"><label for="rr">Reason</label><input id="rr" type="text" name="reason"></div>
+    <label class="check"><input type="checkbox" name="as_credit" value="1"> <span>Give as account credit instead</span></label>
+    {% if not b.paid_out_at %}<label class="check"><input type="checkbox" name="cancel_payout" value="1"> <span>Cancel the coach's payout</span></label>{% endif %}
+    <button class="btn btn-outline" data-confirm="Issue this refund?">Refund</button></form></details>{% endif %}
+  {% if b.status == "confirmed" and b.has_ended %}<details class="panel"><summary>Mark complete or no-show</summary><form method="post" class="row">{% csrf_token %}<button class="btn" name="action" value="complete">Complete</button><button class="btn btn-ghost" name="action" value="no_show">Family no-show</button></form></details>{% endif %}
+  {% if b.status == "completed" or b.status == "no_show" %}{% if not b.paid_out_at %}<details class="panel"><summary>Release payout now</summary><form method="post">{% csrf_token %}<input type="hidden" name="action" value="pay_now"><p class="small">Skips the rest of the 48-hour hold.</p><button class="btn btn-outline">Pay coach {{ b.coach_share_cents|money }}</button></form></details>{% endif %}{% endif %}
+</div>
+{% if review %}<section class="card mt-2"><h2>Review</h2><p>{{ review.stars }}★ {{ review.text }}{% if review.is_hidden %} <span class="badge badge-muted">Hidden: {{ review.hidden_reason }}</span>{% endif %}</p></section>{% endif %}
+{% if reschedules %}<section class="card mt-2"><h2>Reschedule history</h2><ul class="list small">{% for r in reschedules %}<li>{{ r.created_at|et:"M j" }}: {{ r.proposed_by.public_name }} proposed {{ r.new_start|et }} · {{ r.get_status_display }}</li>{% endfor %}</ul></section>{% endif %}
+{% if reports %}<section class="card mt-2"><h2>Reports</h2><ul class="list small">{% for r in reports %}<li><a href="{% url 'owner:report' r.pk %}">{{ r.get_category_display }}</a> · {{ r.get_status_display }}</li>{% endfor %}</ul></section>{% endif %}
+{% endblock %}

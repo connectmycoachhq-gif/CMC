@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Messages · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <h1>Messages</h1>
+  <div class="card"><ul class="list">{% for r in rows %}
+    <li><a class="row-between" style="text-decoration:none;color:inherit" href="{{ r.t.get_absolute_url }}"><span><strong>{% if user.is_family %}{{ r.t.coach.public_name }}{% else %}{{ r.t.family.user.public_name }}{% endif %}</strong>{% if r.unread %}<span class="badge-dot">{{ r.unread }}</span>{% endif %}<br><span class="small muted">{{ r.last.body|truncatechars:80|default:"No messages yet" }}</span></span><span class="small muted">{{ r.t.last_message_at|timesince|default:"" }}</span></a></li>
+  {% empty %}<li class="muted">No conversations yet.{% if user.is_family %} You can message a coach from their profile before you book.{% endif %}</li>{% endfor %}</ul></div>
+</div>
+{% endblock %}

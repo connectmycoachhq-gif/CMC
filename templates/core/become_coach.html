@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Become a coach · ConnectMyCoach{% endblock %}
+{% block content %}
+<section class="hero"><div class="container">
+  <h1>Coach young players. Get paid on your schedule.</h1>
+  <p class="lead">For current and recent NCAA Division I soccer players in the DMV. Set your own rates, fields and hours. We handle bookings, payments and reminders.</p>
+  <a class="btn btn-lg btn-outline" href="{% url 'accounts:signup' %}?role=coach">Apply to coach</a>
+</div></section>
+<div class="container container-narrow section">
+  <h2>How to get approved</h2>
+  <ol class="stack" style="padding-left:20px">
+    <li><strong>Build your profile:</strong> photo, university and roster link, bio, highlights, ages you coach, rates, fields and weekly hours.</li>
+    <li><strong>Connect payouts</strong> with Stripe so you can be paid.</li>
+    <li><strong>Confirm compliance:</strong> you're 18 or older, your school's compliance office approves fee-for-lesson work, and you're not on an F-1 visa.</li>
+    <li><strong>Background check and verification:</strong> we send you a background check link and verify your roster listing and photo ID.</li>
+    <li><strong>Sign the contractor agreement</strong> and upload your abuse-prevention training certificate.</li>
+  </ol>
+  <div class="alert alert-info mt-3">You'll be paid for each session after it's completed. Payouts go to your bank through Stripe, which also handles your 1099 tax form.</div>
+  <h2 class="mt-4">Questions coaches ask</h2>
+  {% for f in faqs %}<details class="panel"><summary>{{ f.question }}</summary><p class="mb-0">{{ f.answer }}</p></details>{% endfor %}
+  <p class="mt-3"><a class="btn btn-lg" href="{% url 'accounts:signup' %}?role=coach">Apply to coach</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}My packages · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <h1>My packages</h1>
+  {% for p in packs %}
+  <section class="card mb-2">
+    <div class="row-between"><h2 class="mb-0">{{ p.sessions_total }} sessions with {{ p.coach.public_name }}</h2>
+      {% if p.status != "active" %}<span class="badge badge-muted">{{ p.get_status_display }}</span>{% elif p.is_expired %}<span class="badge badge-muted">Expired</span>{% else %}<span class="badge badge-ok">{{ p.sessions_left }} left</span>{% endif %}</div>
+    <p class="muted mt-1">{{ p.length_minutes }} min {{ p.get_session_type_display }} · for {% if p.player %}{{ p.player.first_name }}{% else %}any player in your family{% endif %} · paid {{ p.family_paid_cents|money }} on {{ p.created_at|date:"M j, Y" }} · expires {{ p.expires_at|date:"M j, Y" }}</p>
+    {% if p.original_coach %}<p class="small">Moved from {{ p.original_coach.public_name }}.</p>{% endif %}
+    {% if p.is_usable and p.coach.is_public %}<a class="btn" href="{{ p.coach.get_absolute_url }}?length={{ p.length_minutes }}&type={{ p.session_type }}#book">Book a session</a>{% endif %}
+    {% if p.status == "active" and p.sessions_left and not p.coach.is_public %}
+      <div class="alert alert-warning mt-2"><strong>{{ p.coach.public_name }} is no longer coaching on ConnectMyCoach.</strong> Choose what happens to your {{ p.sessions_left }} unused session{{ p.sessions_left|pluralize }}:
+        <div class="row mt-1"><form method="post" action="{% url 'bookings:package_choice' p.pk %}">{% csrf_token %}<input type="hidden" name="choice" value="refund"><button class="btn">Refund {{ p.sessions_left }} session{{ p.sessions_left|pluralize }}</button></form>
+          <form method="post" action="{% url 'bookings:package_choice' p.pk %}" class="row">{% csrf_token %}<input type="hidden" name="choice" value="move"><label class="sr-only" for="mv{{ p.pk }}">Move to coach</label><select id="mv{{ p.pk }}" name="coach" style="width:auto">{% for c in coaches %}<option value="{{ c.pk }}">{{ c.public_name }}, {{ c.university }}</option>{% endfor %}</select><button class="btn btn-outline">Move to this coach</button></form></div></div>{% endif %}
+    {% with h=p.bookings.all %}{% if h %}<details class="mt-2"><summary class="small">History ({{ h|length }})</summary><ul class="list small">{% for b in h %}<li><a href="{{ b.get_absolute_url }}">{{ b.start|et }}</a> · {{ b.player.first_name }} · {{ b.get_status_display }}{% if not b.package_session_consumed %} (returned to package){% endif %}</li>{% endfor %}</ul></details>{% endif %}{% endwith %}
+  </section>
+  {% empty %}
+  <div class="card"><p class="mb-1"><strong>No packages yet.</strong></p><p class="muted">Many coaches offer 4, 8 or 12-session packs at a discount. Choose one when you book.</p><a class="btn" href="{% url 'coaches:search' %}">Find a coach</a></div>
+  {% endfor %}
+</div>
+{% endblock %}

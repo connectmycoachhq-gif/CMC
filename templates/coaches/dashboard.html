@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <h1>Hi {{ user.first_name }}</h1>
+  {% if coach.status != "approved" %}
+  <div class="card mb-3">
+    <div class="row-between"><h2 class="mb-0">Your application</h2><span class="badge {% if coach.status == 'submitted' %}badge-warn{% elif coach.status == 'needs_info' or coach.status == 'rejected' or coach.status == 'suspended' %}badge-bad{% else %}badge-muted{% endif %}">{{ coach.get_status_display }}</span></div>
+    {% if coach.status_reason %}<div class="alert alert-warning mt-2"><strong>Note from ConnectMyCoach:</strong> {{ coach.status_reason }}</div>{% endif %}
+    {% if not user.email_verified %}<div class="alert alert-info mt-2">Confirm your email address to submit. <a href="{% url 'accounts:verify_needed' %}">Resend the link</a></div>{% endif %}
+    <ul class="checklist mt-2">{% for i in checklist %}<li class="{% if i.done %}done{% endif %}"><span class="mark" aria-hidden="true">{% if i.done %}✓{% endif %}</span>
+      <div class="grow"><strong>{{ i.label }}</strong><div class="small muted">{% if i.done %}Done{% elif i.who == "you" %}To do{% else %}Handled by ConnectMyCoach after you submit{% endif %}</div></div>
+      {% if i.url and not i.done %}<a class="btn btn-outline" href="{% url i.url %}">Start</a>{% endif %}</li>{% endfor %}</ul>
+    {% if coach.missing_profile_fields %}<p class="small muted mt-1">Still missing from your profile: {{ coach.missing_profile_fields|join:", " }}.</p>{% endif %}
+    {% if coach.status == "draft" or coach.status == "needs_info" %}
+    <form method="post" action="{% url 'coaches:submit' %}" class="mt-2">{% csrf_token %}<button class="btn btn-lg" {% if not coach.can_submit %}disabled{% endif %}>Submit for approval</button>
+      {% if not coach.can_submit %}<span class="small muted" style="margin-left:8px">Finish the steps marked "To do" first.</span>{% endif %}</form>
+    {% elif coach.status == "submitted" %}<p class="mt-2 mb-0">Thanks! We're reviewing your application. We'll email you a background check link and let you know when you're live.</p>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="grid grid-3 mb-3">
+    <div class="stat"><p class="label">Paid to you, all time</p><p class="value">{{ earned|money }}</p><p class="delta">{{ this_month|money }} this month</p></div>
+    <div class="stat"><p class="label">On the way</p><p class="value">{{ pending|money }}</p><p class="delta">Paid 48 hours after each session is complete</p></div>
+    <div class="stat"><p class="label">Rating</p><p class="value">{% if coach.rating_count %}{{ coach.rating_avg|floatformat:1 }} ★{% else %}New{% endif %}</p><p class="delta">{{ coach.rating_count }} review{{ coach.rating_count|pluralize }}</p></div>
+  </div>
+
+  {% if requests %}<section class="card mb-3"><h2>Requests waiting for you</h2><ul class="list">{% for b in requests %}
+    <li class="row-between"><div><strong>{{ b.start|et }}</strong> · {{ b.players_label }} ({{ b.player.age_group }}) · {{ b.length_minutes }} min<br><span class="small muted">{{ b.location_label }} · expires {{ b.request_expires_at|timeuntil }} from now</span></div>
+      <div class="row"><form method="post" action="{% url 'bookings:action' b.pk 'accept' %}">{% csrf_token %}<button class="btn">Accept</button></form><a class="btn btn-ghost" href="{{ b.get_absolute_url }}">Details</a></div></li>{% endfor %}</ul></section>{% endif %}
+
+  {% if to_complete %}<section class="card mb-3"><h2>Mark these sessions complete</h2><p class="small muted">You're paid 48 hours after you mark a session complete. If you do nothing, it completes automatically after 48 hours.</p><ul class="list">{% for b in to_complete %}
+    <li class="row-between"><div><strong>{{ b.start|et }}</strong> · {{ b.players_label }}</div>
+      <div class="row"><form method="post" action="{% url 'bookings:action' b.pk 'complete' %}">{% csrf_token %}<button class="btn">Complete</button></form>
+        <form method="post" action="{% url 'bookings:action' b.pk 'no_show' %}">{% csrf_token %}<button class="btn btn-ghost" data-confirm="Mark the family as a no-show?">No-show</button></form></div></li>{% endfor %}</ul></section>{% endif %}
+
+  <section class="card mb-3"><div class="row-between"><h2 class="mb-0">Upcoming sessions</h2>{% if coach.slug %}<a href="{% url 'coaches:edit_availability' %}">Edit availability</a>{% endif %}</div>
+    <ul class="list mt-1">{% for b in upcoming %}<li class="row-between"><div><strong>{{ b.start|et }}</strong> · {{ b.length_minutes }} min<br><span class="small">{{ b.players_label }} ({{ b.player.age_group }}) · {{ b.location_label }}</span></div><a class="btn btn-ghost" href="{{ b.get_absolute_url }}">Open</a></li>
+    {% empty %}<li class="muted">No upcoming sessions yet.{% if coach.status == "approved" %} Keep your weekly hours up to date so families can book you.{% endif %}</li>{% endfor %}</ul></section>
+
+  {% if unreplied %}<section class="card mb-3"><h2>Reviews you can reply to</h2>{% for r in unreplied %}<div class="review"><span class="stars">{{ r.stars|stars }}</span> <span class="small muted">{{ r.author_label }}</span><p class="mb-1">{{ r.text }}</p>
+    <form method="post" action="{% url 'coaches:reply_review' r.pk %}" class="form">{% csrf_token %}<label for="reply{{ r.pk }}" class="sr-only">Your public reply</label><textarea id="reply{{ r.pk }}" name="reply" rows="2" maxlength="1000" placeholder="Write one public reply"></textarea><button class="btn btn-outline mt-1">Post reply</button></form></div>{% endfor %}</section>{% endif %}
+
+  {% if recent %}<section class="card"><h2>Recent sessions</h2><div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Player</th><th>Status</th><th class="num">Your share</th></tr></thead><tbody>
+    {% for b in recent %}<tr class="clickable" data-href="{{ b.get_absolute_url }}"><td>{{ b.start|et:"M j, g:i A" }}</td><td>{{ b.players_label }}</td><td><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></td><td class="num">{{ b.coach_share_cents|money }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+</div>
+{% endblock %}

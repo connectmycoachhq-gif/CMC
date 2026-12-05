@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container container-narrow section">
+  <h1>Delete your account</h1>
+  {% if upcoming %}<div class="alert alert-warning">You have {{ upcoming|length }} upcoming session{{ upcoming|length|pluralize }}. Please cancel {{ upcoming|length|pluralize:"it,them" }} first.</div>{% endif %}
+  <p>This permanently removes your name, contact details{% if user.is_family %}, your players' names, medical notes and emergency contacts{% endif %}, and your messages. We keep payment and waiver records because the law requires it. You can't undo this.</p>
+  <form method="post" class="form card">{% csrf_token %}<div class="field"><label for="confirm">Type DELETE to confirm</label><input id="confirm" name="confirm" type="text" autocomplete="off"></div><button class="btn btn-danger">Delete my account</button></form>
+</div>
+{% endblock %}

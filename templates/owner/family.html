@@ -1,0 +1,37 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ u.get_full_name }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:families' %}">← Families</a></p>
+<div class="row-between"><h1 class="mb-0">{{ u.get_full_name }}</h1>
+  <div class="row">{% if u.deleted_at %}<span class="badge badge-muted">Deleted</span>{% elif u.is_suspended %}<span class="badge badge-bad">Suspended</span>{% else %}<span class="badge badge-ok">Active</span>{% endif %}
+  {% if not u.deleted_at %}<form method="post" action="{% url 'owner:view_as' u.pk %}">{% csrf_token %}<button class="btn btn-outline">View as this family</button></form>{% endif %}</div></div>
+<p class="muted">{{ u.email }}{% if u.email_verified %} (confirmed){% else %} (not confirmed){% endif %} · {{ u.phone|default:"no phone" }} · ZIP {{ fam.zip_code }} · joined {{ u.date_joined|date:"M j, Y" }} · credit {{ fam.credit_cents|money }} · texts {{ u.sms_opt_in|yesno:"on,off" }}</p>
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Players</h2><ul class="list">{% for p in players %}<li><a href="{% url 'owner:player' p.pk %}">{{ p.first_name }} {{ p.last_name }}</a> · {{ p.age_group }} · {{ p.get_level_display }}{% if not p.is_active %} <span class="badge badge-muted">Removed</span>{% endif %}<br><span class="small muted">Waivers: {% for w in p.waivers.all %}{{ w.document_slug }} v{{ w.document_version }} ({{ w.signed_at|date:"M j, Y" }}){% if not forloop.last %}, {% endif %}{% empty %}none signed{% endfor %}</span></li>{% empty %}<li class="muted">No players.</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Owner notes</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="notes"><label for="notes" class="sr-only">Private notes</label><textarea id="notes" name="owner_notes" rows="4">{{ u.owner_notes }}</textarea><button class="btn btn-outline mt-1">Save notes</button></form><p class="small muted mt-1 mb-0">Private. Only owners see these.</p></section>
+</div>
+
+<section class="card mt-2"><h2>Bookings</h2><div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>When</th><th>Coach</th><th>Player</th><th>Status</th><th class="num">Paid</th><th class="num">Refunded</th></tr></thead><tbody>
+  {% for b in bookings %}<tr class="clickable" data-href="{% url 'owner:booking' b.pk %}"><td><a href="{% url 'owner:booking' b.pk %}">{{ b.pk }}</a></td><td>{{ b.start|et:"Y-m-d g:i A" }}</td><td>{{ b.coach.public_name }}</td><td>{{ b.players_label }}</td><td><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></td><td class="num">{{ b.charged_cents|money }}</td><td class="num">{{ b.refunded_cents|money }}</td></tr>{% empty %}<tr><td colspan="7" class="muted">No bookings.</td></tr>{% endfor %}</tbody></table></div></section>
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Payments</h2><ul class="list small">{% for t in payments %}<li>{{ t.created_at|et:"Y-m-d" }} · {{ t.get_kind_display }} · <strong>{{ t.amount_cents|money }}</strong>{% if t.booking_id %} · <a href="{% url 'owner:booking' t.booking_id %}">booking #{{ t.booking_id }}</a>{% endif %}{% if t.package_id %} · <a href="{% url 'owner:package' t.package_id %}">package #{{ t.package_id }}</a>{% endif %}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Packages</h2><ul class="list small">{% for p in packs %}<li><a href="{% url 'owner:package' p.pk %}">#{{ p.pk }}</a> {{ p.coach.public_name }} · {{ p.sessions_left }}/{{ p.sessions_total }} left · {{ p.get_status_display }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Messages</h2><ul class="list small">{% for t in threads %}<li><a href="{% url 'owner:thread' t.pk %}">With {{ t.coach.public_name }}</a></li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Reviews written</h2><ul class="list small">{% for r in reviews %}<li>{{ r.stars }}★ for {{ r.coach.public_name }}{% if r.is_hidden %} (hidden){% endif %}: {{ r.text|truncatechars:80 }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Reports filed</h2><ul class="list small">{% for r in reports %}<li><a href="{% url 'owner:report' r.pk %}">{{ r.get_category_display }}</a> · {{ r.get_status_display }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+  <section class="card"><h2>Policies accepted</h2><ul class="list small">{% for a in acceptances %}<li>{{ a.document_slug }} v{{ a.version }} · {{ a.accepted_at|et:"Y-m-d g:i A" }} · {{ a.ip_address|default:"" }}</li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+</div>
+
+<section class="card mt-2"><h2>Activity history</h2><ul class="list small">{% for a in activity %}<li>{{ a.created_at|et:"Y-m-d g:i A" }} · {{ a.verb }}{% if a.actor and a.actor != u %} <span class="muted">(by {{ a.actor.email }})</span>{% endif %}</li>{% empty %}<li class="muted">No activity.</li>{% endfor %}</ul></section>
+
+{% if not u.deleted_at %}
+<div class="grid grid-2 mt-2">
+  <details class="panel"><summary>Edit details</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="edit">{% include "core/_form.html" %}<button class="btn">Save</button></form></details>
+  <details class="panel"><summary>Add account credit</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="credit"><div class="field"><label for="amt">Amount ($)</label><input id="amt" type="number" step="0.01" min="0" name="amount"></div><div class="field"><label for="cr">Reason</label><input id="cr" type="text" name="reason"></div><button class="btn">Add credit</button></form></details>
+  <details class="panel"><summary>{% if u.is_suspended %}Reinstate account{% else %}Suspend account{% endif %}</summary><form method="post" class="form">{% csrf_token %}{% if u.is_suspended %}<input type="hidden" name="action" value="unsuspend"><p>Suspended: {{ u.suspended_reason }}</p><button class="btn">Reinstate</button>{% else %}<input type="hidden" name="action" value="suspend"><div class="field"><label for="sr">Reason</label><input id="sr" type="text" name="reason"></div><button class="btn btn-danger">Suspend</button>{% endif %}</form></details>
+  <details class="panel"><summary>Delete account</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="delete"><p class="small">Anonymizes the parent and players. Payment and waiver records are kept.</p><div class="field"><label for="dc">Type DELETE</label><input id="dc" type="text" name="confirm"></div><button class="btn btn-danger">Delete</button></form></details>
+</div>
+{% endif %}
+{% endblock %}

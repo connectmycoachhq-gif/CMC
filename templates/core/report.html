@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Contact and report a concern · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container container-narrow section">
+  <h1>Contact us or report a concern</h1>
+  <div class="alert alert-error"><strong>If a child is in immediate danger, call 911 first.</strong> Then tell us here, and we'll act right away.</div>
+  {% if booking %}<p class="muted">About session #{{ booking.pk }} with {{ booking.coach.public_name }} on {{ booking.start|et }}.</p>{% endif %}
+  {% if coach and not booking %}<p class="muted">About coach {{ coach.public_name }}.</p>{% endif %}
+  {% if thread %}<p class="muted">About your conversation with {% if user.is_family %}{{ thread.coach.public_name }}{% else %}{{ thread.family.user.public_name }}{% endif %}.</p>{% endif %}
+  <form method="post" class="form card mt-2">{% csrf_token %}{% include "core/_form.html" %}<button class="btn btn-lg">Send</button></form>
+  <p class="small muted mt-2">We reply within 1 business day, sooner for safety concerns. You can also email {{ site.contact_email }}.</p>
+</div>
+{% endblock %}

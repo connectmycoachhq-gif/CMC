@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Review and pay · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "bookings/_progress.html" with step=3 %}
+  <div class="layout-side"><div>
+    <h1>Review and {% if charge %}{% if request_mode %}request{% else %}pay{% endif %}{% else %}book{% endif %}</h1>
+    {% for e in errors %}<div class="alert alert-error">{{ e }}</div>{% endfor %}
+    {% if alternatives %}<p>Pick another time:</p>{% include "core/_alternatives.html" %}{% endif %}
+    <form method="post" class="form" novalidate>{% csrf_token %}
+      {% if needs_waivers %}
+      <section class="card mb-2"><h2>Waivers for {% for p in needs_waivers %}{{ p.first_name }}{% if not forloop.last %} and {% endif %}{% endfor %}</h2>
+        <p class="small muted">Signed once per player. If a waiver changes, we'll ask you to sign the new version at your next booking.</p>
+        {% for d in waiver_docs %}<div class="mb-2"><h3>{{ d.title }}</h3><div class="waiver-text">{{ d.body }}</div>
+          {% if d.slug == "photo-consent" %}<fieldset class="mt-1"><legend class="sr-only">Photo and video consent</legend><div class="choices">
+            <label class="check"><input type="radio" name="photo_consent" value="yes" {% if request.POST.photo_consent == "yes" %}checked{% endif %}> <span>I consent to photos and video of my child during sessions</span></label>
+            <label class="check"><input type="radio" name="photo_consent" value="no" {% if request.POST.photo_consent == "no" %}checked{% endif %}> <span>I do not consent</span></label></div></fieldset>
+          {% else %}<label class="check"><input type="checkbox" name="waiver_{{ d.slug }}" value="1"> <span>I have read and agree to the {{ d.title }}</span></label>{% endif %}</div>{% endfor %}
+        <div class="field"><label for="signer">Type your full name to sign</label><input id="signer" type="text" name="signer_name" value="{{ request.POST.signer_name|default:user.get_full_name }}" autocomplete="name"></div>
+      </section>
+      {% endif %}
+
+      <section class="card mb-2"><h2>Cancellation policy</h2>
+        <div class="policy"><ul class="mb-0" style="padding-left:18px"><li>Cancel {{ site.free_cancel_hours }}+ hours before: full refund{% if pack or offer %} (the session goes back to your package){% endif %}.</li><li>Cancel later, or no-show: no refund.</li><li>Coach cancels: full refund.</li><li>Weather or field closed: free reschedule or full refund.</li><li>Either side can propose a new time; rescheduling {{ site.free_cancel_hours }}+ hours ahead is free.</li></ul></div>
+        <label class="check mt-1"><input type="checkbox" name="accept_policy" value="1" {% if request.POST.accept_policy %}checked{% endif %}> <span>I accept the <a href="{% url 'core:legal' 'cancellation-policy' %}" target="_blank">cancellation policy</a></span></label>
+      </section>
+
+      {% if charge %}
+      <section class="card mb-2"><h2>Payment</h2>
+        {% if test_mode %}<p class="test-note">Test mode: no real money moves. Use 4242 4242 4242 4242, any future date and any CVC. 4000 0000 0000 0002 shows a declined card.</p>{% endif %}
+        {% if family.saved_card_last4 %}<div class="choices mb-2">
+          <label class="choice-card"><input type="radio" name="card_choice" value="saved" {% if request.POST.card_choice != "new" %}checked{% endif %}><span class="grow">{{ family.saved_card_brand }} ending {{ family.saved_card_last4 }}</span></label>
+          <label class="choice-card"><input type="radio" name="card_choice" value="new" {% if request.POST.card_choice == "new" %}checked{% endif %}><span class="grow">Use a different card</span></label></div>{% endif %}
+        <div {% if family.saved_card_last4 %}data-show-when="card_choice=new"{% endif %}>
+          <div class="field"><label for="cc">Card number</label><input id="cc" type="text" name="card_number" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234" value="{% if test_mode %}{{ request.POST.card_number|default:'4242 4242 4242 4242' }}{% endif %}"></div>
+          <div class="form-row"><div class="field"><label for="exp">Expiry (MM/YY)</label><input id="exp" type="text" name="card_exp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" value="{% if test_mode %}12/30{% endif %}"></div>
+            <div class="field"><label for="cvc">Security code</label><input id="cvc" type="text" name="card_cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="CVC" value="{% if test_mode %}123{% endif %}"></div></div>
+          <p class="small muted mb-0">Your card details go to our payment processor (Stripe) and are never stored by ConnectMyCoach. Apple Pay and Google Pay work at checkout once live payments are switched on.</p>
+        </div>
+      </section>
+      {% endif %}
+      <button class="btn btn-lg btn-block" type="submit">{% if not charge %}Confirm booking{% elif request_mode %}Request session · card hold {{ charge|money }}{% else %}Pay {{ charge|money }} and book{% endif %}</button>
+      {% if request_mode %}<p class="small muted mt-1">{{ coach.first_name }} accepts requests within 12 hours. If they don't, the hold is released automatically.</p>{% endif %}
+    </form>
+  </div>
+  <aside class="card sticky summary">
+    <div class="row mb-2">{% avatar coach "sm" %}<div><strong>{{ coach.public_name }}</strong><div class="small muted">{{ coach.university }}</div></div></div>
+    <dl class="kv"><dt>When</dt><dd>{{ start|et:"l, F j" }}<br>{{ start|et:"g:i A" }} to {{ end|et:"g:i A" }} ET</dd>
+      <dt>Player</dt><dd>{{ player.first_name }}{% if second %} and {{ second.first_name }}{% endif %}</dd>
+      <dt>Where</dt><dd>{% if field %}{{ field.name }}, {{ field.city }}{% else %}{{ family_address }}{% endif %}</dd>
+      {% if note %}<dt>Note</dt><dd>{{ note|truncatechars:80 }}</dd>{% endif %}</dl>
+    <hr class="divider">
+    <table class="price-lines">
+      {% if pack %}<tr><td>Paid with your package</td><td>{{ pack.sessions_left }} left → {{ pack.sessions_left|add:"-1" }}</td></tr>
+      {% else %}
+        {% if offer %}<tr><td>{{ offer.sessions }}-session package</td><td>{{ quote.price_cents|money }}</td></tr>{% else %}<tr><td>{{ length }}-minute session</td><td>{{ quote.price_cents|money }}</td></tr>{% endif %}
+        {% if quote.family_cents != quote.price_cents %}<tr><td>Booking fee</td><td>{{ booking_fee|money }}</td></tr>{% endif %}
+        {% if credit %}<tr><td>Account credit</td><td>-{{ credit|money }}</td></tr>{% endif %}
+      {% endif %}
+      <tr class="total"><td>{% if request_mode and charge %}Card hold today{% else %}Total today{% endif %}</td><td>{{ charge|money }}</td></tr>
+    </table>
+    <p class="small mt-2 mb-0"><a href="{% url 'bookings:details' coach.slug %}?start={{ start.isoformat|urlencode }}&length={{ length }}&type={{ session_type }}">Edit details</a></p>
+  </aside></div>
+</div>
+{% endblock %}
