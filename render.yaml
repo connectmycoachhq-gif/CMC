@@ -13,17 +13,13 @@ envVarGroups:
       - key: SECRET_KEY
         generateValue: true
       - key: FIELD_ENCRYPTION_KEY
-        sync: false            # paste a key: python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"
+        generateValue: true    # never change it later: stored medical notes would become unreadable
       - key: PAYMENTS_BACKEND
         value: simulated
       - key: ALLOW_SIMULATED_PAYMENTS
         value: "1"             # demo only: remove once real Stripe payments are connected
-      - key: SITE_URL
-        sync: false            # e.g. https://connectmycoach.onrender.com
-      - key: ALLOWED_HOSTS
-        sync: false            # e.g. connectmycoach.onrender.com
-      - key: CSRF_TRUSTED_ORIGINS
-        sync: false            # e.g. https://connectmycoach.onrender.com
+      # The site address is detected automatically. With your own domain, add ALLOWED_HOSTS,
+      # CSRF_TRUSTED_ORIGINS and SITE_URL here (see .env.example).
       - key: PYTHON_VERSION
         value: "3.13.1"
 
