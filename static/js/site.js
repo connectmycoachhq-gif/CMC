@@ -74,7 +74,10 @@ syncDependents();
         Object.values(links).forEach(function (a) { a.classList.remove("is-current"); });
         links[e.target.id].classList.add("is-current");
         var bar = nav.querySelector(".container");
-        if (bar) bar.scrollLeft = Math.max(0, links[e.target.id].offsetLeft - 24);
+        if (bar) {  // scroll the menu only when the current link is out of view
+          var r = links[e.target.id].getBoundingClientRect(), br = bar.getBoundingClientRect();
+          if (r.left < br.left || r.right > br.right) bar.scrollLeft += r.left - br.left - 24;
+        }
       }
     });
   }, { rootMargin: "-40% 0px -55% 0px" });
