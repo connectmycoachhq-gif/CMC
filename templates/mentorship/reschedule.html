@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% load tz %}
+{% block title %}Reschedule {{ b.reference }} · ConnectMyCoach{% endblock %}
+{% block content %}
+{% timezone tz %}
+<div class="container container-narrow section">
+  <p class="small"><a href="{{ b.get_absolute_url }}">← Back to the booking</a></p>
+  <p class="eyebrow">Reschedule</p>
+  <h1 class="display-3">Move {{ b.title }}</h1>
+  <p class="muted">Currently <strong>{{ b.start|date:"l, F j, g:i A" }} {{ tz_label }}</strong>. Pick a new time and {% if role == "mentor" %}the family{% else %}{{ b.mentor.first_name }}{% endif %} will be told straight away.</p>
+  {% if role == "mentor" %}<p class="small muted">Because you're moving it, the family can cancel for a full refund within 24 hours if the new time doesn't work for them.</p>{% else %}<p class="small muted">Rescheduling is free. The cancellation window then follows the new time.</p>{% endif %}
+  {% for e in errors %}<div class="alert alert-error" role="alert">{{ e }}</div>{% endfor %}
+  <form method="post" class="form">{% csrf_token %}
+    {% if alternatives %}<div class="alert alert-info"><strong>That time was just taken.</strong> The closest open times:</div>
+      <div class="slot-pick mb-2">{% for t in alternatives %}<label><input type="radio" name="start" value="{{ t.isoformat }}"><span>{{ t|date:"D M j, g:i A" }}</span></label>{% endfor %}</div>{% endif %}
+    {% if days %}<fieldset><legend class="sr-only">Open times</legend><div class="slot-days slots-scroll">
+      {% for day, times in days.items %}<div class="slot-day"><h4>{{ day|date:"l, F j" }}</h4><div class="slot-pick">{% for t in times %}<label><input type="radio" name="start" value="{{ t.isoformat }}"><span>{{ t|date:"g:i A" }}</span></label>{% endfor %}</div></div>{% endfor %}
+    </div></fieldset>
+    <button class="btn btn-lg btn-block mt-2">Move session</button>
+    {% else %}<div class="card empty"><p class="mb-0">No open times in the next three weeks.{% if role == "mentor" %} <a href="{% url 'mentorship:mentor_calendar' %}">Add availability</a>.{% endif %}</p></div>{% endif %}
+  </form>
+  <p class="small muted mt-2">Times in {{ tz_label }}.</p>
+</div>
+{% endtimezone %}
+{% endblock %}

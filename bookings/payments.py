@@ -93,6 +93,12 @@ class SimulatedGateway:
             raise PaymentError("Coach has no connected payout account")
         return self._ref("tr")
 
+    def reverse_transfer(self, transfer_ref, amount_cents):
+        """Take back part of a payout after a refund (Stripe: Transfer.create_reversal)."""
+        if not transfer_ref:
+            raise PaymentError("No payout to reverse")
+        return self._ref("trr")
+
     def create_connected_account(self, coach):
         return f"acct_test_{secrets.token_hex(6)}"
 
@@ -107,6 +113,7 @@ class StripeGateway(SimulatedGateway):
       void        -> stripe.PaymentIntent.cancel(id)
       refund      -> stripe.Refund.create(payment_intent=id, amount=...)
       transfer    -> stripe.Transfer.create(amount, currency="usd", destination=acct_id, transfer_group=booking)
+      reverse_transfer -> stripe.Transfer.create_reversal(transfer_id, amount=...)
       onboarding  -> stripe.Account.create(type="express") + stripe.AccountLink.create(...)
     and verify webhooks (payment_intent.succeeded, account.updated) with STRIPE_WEBHOOK_SECRET.
     """

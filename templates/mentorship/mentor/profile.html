@@ -1,0 +1,34 @@
+{% extends "mentorship/mentor/base.html" %}
+{% block mtitle %}Your mentor profile{% endblock %}
+{% block heading %}Your profile{% endblock %}
+{% block mentor %}
+<div class="layout-side"><div>
+  <form method="post" enctype="multipart/form-data" class="form" novalidate>{% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+    <section class="card mb-2"><h2>How players see you</h2>
+      {% include "core/_field.html" with field=form.photo %}
+      {% include "core/_field.html" with field=form.headline %}
+      {% include "core/_field.html" with field=form.bio %}
+      {% include "core/_field.html" with field=form.categories %}
+      {% include "core/_field.html" with field=form.specialties %}
+      <div class="form-row">{% include "core/_field.html" with field=form.city %}{% include "core/_field.html" with field=form.state %}</div>
+    </section>
+    <section class="card mb-2"><h2>Playing background</h2>
+      <div class="form-row">{% include "core/_field.html" with field=form.college %}{% include "core/_field.html" with field=form.division %}</div>
+      <div class="form-row">{% include "core/_field.html" with field=form.team %}{% include "core/_field.html" with field=form.position %}</div>
+      {% include "core/_field.html" with field=form.playing_status %}
+      <div class="form-row">{% include "core/_field.html" with field=form.grad_year %}{% include "core/_field.html" with field=form.years_playing %}</div>
+      {% include "core/_field.html" with field=form.playing_experience %}
+      {% include "core/_field.html" with field=form.achievements %}
+    </section>
+    <button class="btn btn-lg">Save profile</button>
+  </form>
+</div>
+<aside class="stack sticky">
+  <div class="card"><h3>Verification</h3><ul class="list small mb-0">
+    <li>Playing history: {% if m.credentials_verified %}<span class="badge badge-ok">Verified</span>{% else %}<span class="badge badge-warn">Being checked</span>{% endif %}</li>
+    <li>Background check: <span class="badge badge-{% if m.bg_status == 'clear' %}ok{% else %}muted{% endif %}">{{ m.get_bg_status_display }}</span></li></ul>
+    <p class="small muted mt-1 mb-0">Changing your college or team may need a fresh check by our team.</p></div>
+  <div class="card"><h3>Tips</h3><ul class="ticks small mb-0"><li>A clear, friendly headshot gets more bookings</li><li>Say who you help best: positions, ages, levels</li><li>Never promise recruitment, scholarships or roster spots</li></ul></div>
+</aside></div>
+{% endblock %}

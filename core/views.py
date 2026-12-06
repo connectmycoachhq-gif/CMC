@@ -2,6 +2,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -11,6 +12,7 @@ from accounts.models import LegalAcceptance
 from bookings.models import Booking
 from coaches.models import CoachProfile
 from coaches.search import public_coaches
+from mentorship.models import MentorProfile, MentorshipBooking
 from messaging.models import Thread
 
 from .audit import client_ip
@@ -24,7 +26,8 @@ def home(request):
     if len(featured) < 3:
         extra = [c for c in public_coaches().order_by("-rating_avg")[:6] if c not in featured]
         featured = (featured + extra)[:6]
-    return render(request, "core/home.html", {"featured": featured, "founders": Founder.objects.all()})
+    return render(request, "core/home.html", {"featured": featured,
+                                              "founders": Founder.objects.filter(is_published=True, is_placeholder=False)})
 
 
 def how_it_works(request):
@@ -36,7 +39,20 @@ def become_coach(request):
 
 
 def about(request):
-    return render(request, "core/about.html", {"founders": Founder.objects.all()})
+    return redirect("core:our_story", permanent=True)
+
+
+def our_story(request):
+    """Founders and Our Mission. Every word comes from the database (Owner > Our Story and pages)."""
+    from .models import StorySection
+
+    secs = list(StorySection.objects.filter(page="story", is_published=True).prefetch_related("items"))
+    by_key = {s.key: s for s in secs}
+    founders = list(Founder.objects.filter(is_published=True))
+    return render(request, "core/our_story.html", {
+        "sec": by_key, "nav": [s for s in secs if s.key != "hero"],
+        "founders": founders, "has_placeholders": any(f.is_placeholder for f in founders),
+    })
 
 
 def faq(request):
@@ -80,23 +96,32 @@ def report(request):
     u = request.user if request.user.is_authenticated else None
     initial = {"name": u.get_full_name(), "email": u.email} if u else {}
     ctx = {}
-    booking = coach = thread = None
-    if request.GET.get("booking") and u:
+    booking = coach = thread = mentor = mbooking = None
+    if request.GET.get("booking", "").isdigit() and u and (u.is_family or u.is_coach):
         booking = Booking.objects.filter(pk=request.GET["booking"]).filter(
-            **({"family__user": u} if u.is_family else {"coach__user": u} if u.is_coach else {})).first()
+            **({"family__user": u} if u.is_family else {"coach__user": u})).first()
+        initial["category"] = "booking"
+    if request.GET.get("mbooking") and u and (u.is_family or u.is_mentor or u.mentor_profile):
+        mbooking = MentorshipBooking.objects.filter(reference=request.GET["mbooking"]).filter(
+            Q(family__user=u) | Q(mentor__user=u)).select_related("mentor").first()
         initial["category"] = "booking"
     if request.GET.get("coach"):
         coach = CoachProfile.objects.filter(slug=request.GET["coach"]).first()
         initial["category"] = "safety"
-    if request.GET.get("thread") and u:
+    if request.GET.get("mentor"):
+        mentor = MentorProfile.objects.filter(slug=request.GET["mentor"]).first()
+        initial["category"] = "safety"
+    if request.GET.get("thread", "").isdigit() and u:
         thread = Thread.objects.filter(pk=request.GET["thread"]).filter(
-            **({"family__user": u} if u.is_family else {"coach__user": u} if u.is_coach else {})).first()
+            Q(family__user=u) | Q(coach__user=u) | Q(mentor__user=u)).first()
         initial["category"] = "conduct"
     form = ReportForm(request.POST or None, initial=initial)
     if request.method == "POST" and form.is_valid():
         r = form.save(commit=False)
         r.reporter = u
         r.booking, r.about_coach, r.thread = booking, coach or (booking.coach if booking else thread.coach if thread else None), thread
+        r.mentorship_booking = mbooking
+        r.about_mentor = mentor or (mbooking.mentor if mbooking else thread.mentor if thread else None)
         r.save()
         prefix = "URGENT: " if r.is_urgent else ""
         notify_owners("report_filed", f"{prefix}New report: {r.get_category_display()}",
@@ -106,7 +131,7 @@ def report(request):
                          + (", and sooner for safety concerns" if r.is_urgent else "") + ".\n\nIf a child is in immediate danger, call 911.", user=u)
         messages.success(request, "Thanks. We've received your report and will reply within 1 business day.")
         return redirect("core:home")
-    ctx.update(form=form, booking=booking, coach=coach, thread=thread)
+    ctx.update(form=form, booking=booking, coach=coach, thread=thread, mentor=mentor, mbooking=mbooking)
     return render(request, "core/report.html", ctx)
 
 
@@ -115,6 +140,8 @@ def dashboard(request):
     u = request.user
     if u.is_owner and not getattr(request, "viewing_as", False):
         return redirect("owner:dashboard")
+    if u.is_mentor:
+        return redirect("mentorship:mentor_home")
     if u.is_coach:
         from coaches.views import coach_dashboard
 

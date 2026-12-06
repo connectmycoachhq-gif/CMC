@@ -1,0 +1,64 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Mentorship revenue and commission{% endblock %}
+{% block owner %}
+<div class="row-between"><div><h1 class="mb-0">Mentorship</h1><p class="muted">Revenue, commission and mentor payouts. Every figure comes from the payment ledger.</p></div>
+  <div class="row"><a class="btn btn-ghost" href="{% url 'owner:mentorship_transactions' %}">Transactions</a><a class="btn btn-outline" href="{% url 'owner:mentors' %}?status=pending">Applications{% if applications %} ({{ applications }}){% endif %}</a></div></div>
+
+<h2 class="mt-2">This month</h2>
+<div class="kpis">
+  {% include "owner/_stat.html" with label="Gross sales" value=this_month.gross prev=last_month.gross fmt="money" %}
+  {% include "owner/_stat.html" with label="Commission revenue" value=this_month.commission prev=last_month.commission fmt="money" %}
+  {% include "owner/_stat.html" with label="Mentor earnings" value=this_month.mentor_earnings prev=last_month.mentor_earnings fmt="money" %}
+  {% include "owner/_stat.html" with label="Sessions booked" value=this_month.sessions prev=last_month.sessions %}
+</div>
+
+<h2 class="mt-3">All time</h2>
+<div class="kpis cols-6">
+  <div class="stat"><p class="label">Gross sales</p><p class="value">{{ total.gross|money }}</p><p class="delta">{{ total.count }} paid booking{{ total.count|pluralize }}</p></div>
+  <div class="stat"><p class="label">Refunds</p><p class="value">{{ total.refunds|money }}</p></div>
+  <div class="stat"><p class="label">Commission</p><p class="value">{{ total.commission|money }}</p><p class="delta">After refunds</p></div>
+  <div class="stat"><p class="label">Processing fees</p><p class="value">{{ total.fees|money }}</p><p class="delta">Paid by the platform</p></div>
+  <div class="stat"><p class="label">Platform net</p><p class="value">{{ total.platform_net|money }}</p><p class="delta">Commission less fees</p></div>
+  <div class="stat"><p class="label">Average transaction</p><p class="value">{{ total.avg|money }}</p></div>
+</div>
+<div class="kpis mt-2">
+  <div class="stat"><p class="label">Mentor earnings</p><p class="value">{{ total.mentor_earnings|money }}</p></div>
+  <div class="stat"><p class="label">Paid out to mentors</p><p class="value">{{ total.payouts|money }}</p></div>
+  <div class="stat"><p class="label">Payouts still to send</p><p class="value">{{ pending_payouts|money }}</p><p class="delta">Including sessions not yet held</p></div>
+  <div class="stat"><p class="label">Mentors live</p><p class="value">{{ mentors_live }}</p><p class="delta">{{ sessions_booked }} sessions booked in total</p></div>
+</div>
+
+<div class="grid grid-2 mt-3">
+  <section class="card"><h2>Commission</h2>
+    <form method="post" class="form">{% csrf_token %}{% include "core/_form.html" %}<button class="btn">Save mentorship settings</button></form>
+    <p class="small muted mt-1 mb-0">Changes apply to new bookings only. Mentors can see the rate but can't change it.</p>
+  </section>
+  <section class="card"><h2>On a $100 booking</h2>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Commission</th><th class="num">Platform</th><th class="num">Mentor</th></tr></thead><tbody>
+      {% for pct, c, e in example %}<tr{% if pct == site.mentor_commission_pct %} style="font-weight:700"{% endif %}><td>{{ pct|floatformat:"-2" }}%{% if pct == site.mentor_commission_pct %} (current){% endif %}</td><td class="num">{{ c|money }}</td><td class="num">{{ e|money }}</td></tr>{% endfor %}</tbody></table></div>
+    <p class="small muted">Card processing ({{ site.processing_fee_pct|floatformat:"-2" }}% + {{ site.processing_fee_fixed_cents }}¢) is recorded separately and comes out of the platform's commission, never the mentor's earnings.</p>
+    <h3 class="mt-2">Transactions</h3>
+    <div class="money-split" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <a href="{% url 'owner:mentorship_bookings' %}?state=completed" style="text-decoration:none;color:inherit"><div><strong>{{ states.completed }}</strong><span>Completed</span></div></a>
+      <a href="{% url 'owner:mentorship_bookings' %}?state=pending" style="text-decoration:none;color:inherit"><div><strong>{{ states.pending }}</strong><span>Pending</span></div></a>
+      <a href="{% url 'owner:mentorship_bookings' %}?state=refunded" style="text-decoration:none;color:inherit"><div><strong>{{ states.refunded }}</strong><span>Refunded</span></div></a>
+      <a href="{% url 'owner:mentorship_bookings' %}?state=disputed" style="text-decoration:none;color:inherit"><div><strong{% if states.disputed %} style="color:var(--bad)"{% endif %}>{{ states.disputed }}</strong><span>Disputed</span></div></a>
+    </div>
+  </section>
+</div>
+
+<section class="card mt-3"><h2>By month</h2>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Month</th><th class="num">Sessions</th><th class="num">Gross</th><th class="num">Refunds</th><th class="num">Commission</th><th class="num">Processing fees</th><th class="num">Platform net</th><th class="num">Mentor earnings</th><th class="num">Paid out</th></tr></thead><tbody>
+    {% for r in months %}<tr><td>{{ r.label }}</td><td class="num">{{ r.sessions }}</td><td class="num">{{ r.gross|money }}</td><td class="num">{{ r.refunds|money }}</td><td class="num">{{ r.commission|money }}</td><td class="num">{{ r.fees|money }}</td><td class="num">{{ r.platform_net|money }}</td><td class="num">{{ r.mentor_earnings|money }}</td><td class="num">{{ r.payouts|money }}</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<div class="grid grid-2 mt-3">
+  <section class="card"><h2>Most popular categories</h2>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Category</th><th class="num">Bookings</th><th class="num">Sales</th></tr></thead><tbody>
+      {% for r in popular_cats %}<tr><td>{{ r.category__name|default:"General" }}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.revenue|money }}</td></tr>{% empty %}<tr><td colspan="3" class="muted">No paid bookings yet.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="card"><h2>Most popular packages</h2>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Package</th><th>Format</th><th class="num">Bookings</th><th class="num">Average price</th></tr></thead><tbody>
+      {% for r in popular_pkgs %}<tr><td>{{ r.title }}</td><td>{% if r.format == "live" %}Live{% else %}Review{% endif %}</td><td class="num">{{ r.n }}</td><td class="num">{{ r.avg|money }}</td></tr>{% empty %}<tr><td colspan="4" class="muted">No paid bookings yet.</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+{% endblock %}

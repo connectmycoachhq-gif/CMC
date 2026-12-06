@@ -1,0 +1,78 @@
+{% extends "base.html" %}{% load tz %}
+{% block title %}Book {{ package.title }} with {{ m.display_name }} · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  <p class="small"><a href="{{ m.get_absolute_url }}#packages">← Back to {{ m.first_name }}'s profile</a></p>
+  <div class="layout-side"><div>
+    <p class="eyebrow">{% if package.is_live %}Live video session{% else %}Film and video review{% endif %}</p>
+    <h1 class="display-3">{% if request_mode %}Request{% else %}Book{% endif %} {{ package.title }}</h1>
+    {% for e in errors %}<div class="alert alert-error" role="alert">{{ e }}</div>{% endfor %}
+
+    <form method="post" class="form" novalidate>{% csrf_token %}
+      <input type="hidden" name="idem" value="{{ idem }}">
+      {% if package.is_live %}
+      <section class="card mb-2" aria-labelledby="h-time">
+        <div class="row-between mb-1"><h2 class="mb-0" id="h-time">1. Choose a time</h2></div>
+        <p class="small muted">Times are shown in <strong>{{ tz_label }}</strong>. {{ m.first_name }} is on {{ mentor_tz_label }}; we convert everything for you, and your confirmation shows both.</p>
+        {% if alternatives %}<div class="alert alert-info"><strong>That time was just taken.</strong> These are the closest open times:</div>
+          {% timezone tz %}<fieldset class="mb-2"><legend class="sr-only">Closest open times</legend><div class="slot-pick">{% for t in alternatives %}<label><input type="radio" name="start" value="{{ t.isoformat }}"><span>{{ t|date:"D M j, g:i A" }}</span></label>{% endfor %}</div></fieldset>{% endtimezone %}
+        {% endif %}
+        {% if days %}{% timezone tz %}<fieldset><legend class="sr-only">Open times</legend><div class="slot-days slots-scroll">
+          {% for day, times in days.items %}<div class="slot-day"><h4>{{ day|date:"l, F j" }}</h4><div class="slot-pick">
+            {% for t in times %}<label><input type="radio" name="start" value="{{ t.isoformat }}" {% if chosen and t == chosen %}checked{% endif %}><span>{{ t|date:"g:i A" }}</span></label>{% endfor %}
+          </div></div>{% endfor %}
+        </div></fieldset>{% endtimezone %}
+        {% else %}<div class="empty"><p class="mb-1"><strong>No open times in the next three weeks.</strong></p><p class="mb-0"><a href="{% url 'messaging:start_mentor' m.slug %}">Ask {{ m.first_name }}</a> about other times, or try a film review.</p></div>{% endif %}
+      </section>
+      {% endif %}
+
+      <section class="card mb-2" aria-labelledby="h-player">
+        <h2 id="h-player">{% if package.is_live %}2{% else %}1{% endif %}. Who is it for?</h2>
+        {% if players|length == 1 %}<input type="hidden" name="player" value="{{ players.0.pk }}"><p class="mb-2">For <strong>{{ players.0.first_name }}</strong> · {{ players.0.age_group }}, {{ players.0.get_position_display }}. <a class="small" href="{% url 'accounts:player_add' %}?next={{ request.get_full_path|urlencode }}">Add another player</a></p>
+        {% else %}<fieldset class="mb-2"><legend>Player</legend><div class="choices">{% for p in players %}<label class="choice-card"><input type="radio" name="player" value="{{ p.pk }}" {% if selected_player == p.pk|stringformat:"s" %}checked{% endif %}><span class="grow"><strong>{{ p.first_name }}</strong> · {{ p.age_group }}, {{ p.get_position_display }}</span></label>{% endfor %}</div></fieldset>{% endif %}
+        <div class="field"><label for="goals">What would you like to work on?</label><textarea id="goals" name="goals" rows="3" maxlength="2000" placeholder="e.g. I'm a sophomore center back. I want to understand how college coaches evaluate defenders and what to put in my highlight film.">{{ request.POST.goals }}</textarea><div class="help">Shared with {{ m.first_name }} so they can prepare.</div></div>
+        <div class="field"><label for="questions">Questions for {{ m.first_name }} (optional)</label><textarea id="questions" name="questions" rows="3" maxlength="2000">{{ request.POST.questions }}</textarea></div>
+        {% if package.accepts_footage %}<p class="small muted mb-0">{% include "core/_icon.html" with name="film" %} You'll upload your footage or share a private link on the next page, right after booking.</p>{% endif %}
+      </section>
+
+      <section class="card mb-2" aria-labelledby="h-policy">
+        <h2 id="h-policy">{% if package.is_live %}3{% else %}2{% endif %}. Policies</h2>
+        <p class="policy mb-1">{{ policy }}</p>
+        {% if disclaimer %}<p class="disclaimer">{% include "core/_icon.html" with name="shield" %}<span>{{ disclaimer }}</span></p>{% endif %}
+        <p class="small muted">Mentorship is advice and education from an experienced player. It is not a substitute for your coach, a medical professional or an admissions counselor.</p>
+        <label class="check mt-1"><input type="checkbox" name="accept_policy" value="1" {% if request.POST.accept_policy %}checked{% endif %}> <span>I accept the cancellation policy and the <a href="{% url 'core:legal' 'terms' %}" target="_blank" rel="noopener">terms of service</a></span></label>
+      </section>
+
+      <section class="card mb-2" aria-labelledby="h-pay">
+        <h2 id="h-pay">{% if package.is_live %}4{% else %}3{% endif %}. Payment</h2>
+        {% if test_mode %}<p class="test-note">Test mode: no real money moves. Use 4242 4242 4242 4242, any future date and any CVC. 4000 0000 0000 0002 shows a declined card.</p>{% endif %}
+        {% if family.saved_card_last4 %}<div class="choices mb-2">
+          <label class="choice-card"><input type="radio" name="card_choice" value="saved" {% if request.POST.card_choice != "new" %}checked{% endif %}><span class="grow">{{ family.saved_card_brand }} ending {{ family.saved_card_last4 }}</span></label>
+          <label class="choice-card"><input type="radio" name="card_choice" value="new" {% if request.POST.card_choice == "new" %}checked{% endif %}><span class="grow">Use a different card</span></label></div>{% endif %}
+        <div {% if family.saved_card_last4 %}data-show-when="card_choice=new"{% endif %}>
+          <div class="field"><label for="cc">Card number</label><input id="cc" type="text" name="card_number" inputmode="numeric" autocomplete="cc-number" placeholder="1234 1234 1234 1234" value="{% if test_mode %}{{ request.POST.card_number|default:'4242 4242 4242 4242' }}{% endif %}"></div>
+          <div class="form-row"><div class="field"><label for="exp">Expiry (MM/YY)</label><input id="exp" type="text" name="card_exp" inputmode="numeric" autocomplete="cc-exp" placeholder="MM/YY" value="{% if test_mode %}12/30{% endif %}"></div>
+            <div class="field"><label for="cvc">Security code</label><input id="cvc" type="text" name="card_cvc" inputmode="numeric" autocomplete="cc-csc" placeholder="CVC" value="{% if test_mode %}123{% endif %}"></div></div>
+          <p class="small muted mb-0">Card details go straight to our payment processor and are never stored by ConnectMyCoach.</p>
+        </div>
+      </section>
+      <button class="btn btn-lg btn-block" type="submit">{% if request_mode %}Send request · hold {{ package.price_cents|money }}{% else %}Pay {{ package.price_cents|money }} and book{% endif %}</button>
+      {% if request_mode %}<p class="small muted mt-1">{{ m.first_name }} reviews each request first. Your card is held, not charged, and the hold is released automatically if they don't accept.</p>{% endif %}
+    </form>
+  </div>
+
+  <aside class="card sticky summary">
+    <div class="row mb-2"><div class="portrait" style="width:56px;height:56px;border-radius:14px;border-width:0;font-size:1.1rem;box-shadow:none">{% if m.photo %}<img src="{{ m.photo.url }}" alt="">{% else %}{{ m.initials }}{% endif %}</div>
+      <div><strong>{{ m.display_name }}</strong><div class="small muted">{{ m.college }} · {{ m.division_short|default:m.get_division_display }}</div></div></div>
+    <dl class="kv"><dt>Service</dt><dd>{{ package.title }}</dd>
+      <dt>Format</dt><dd>{% if package.is_live %}{{ package.duration_minutes }}-minute live video call{% else %}Written review, delivered within {{ package.turnaround_days }} days of your upload{% endif %}</dd>
+      {% if chosen %}<dt>When</dt><dd>{% timezone tz %}{{ chosen|date:"l, F j" }}<br>{{ chosen|date:"g:i A" }} {{ tz_label }}{% endtimezone %}</dd>{% endif %}
+      {% if package.category %}<dt>Category</dt><dd>{{ package.category.name }}</dd>{% endif %}</dl>
+    <hr class="divider">
+    <table class="price-lines"><tr><td>{{ package.title }}</td><td>{{ package.price_cents|money }}</td></tr>
+      <tr><td>Booking fee</td><td>$0.00</td></tr>
+      <tr class="total"><td>{% if request_mode %}Card hold today{% else %}Total today{% endif %}</td><td>{{ package.price_cents|money }}</td></tr></table>
+    <p class="small muted mt-1 mb-0">The price is set by {{ m.first_name }} and confirmed by our server when you pay.</p>
+  </aside></div>
+</div>
+{% endblock %}

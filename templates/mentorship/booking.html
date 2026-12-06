@@ -1,0 +1,158 @@
+{% extends "base.html" %}{% load tz %}
+{% block title %}{{ b.title }} · {{ b.reference }} · ConnectMyCoach{% endblock %}
+{% block content %}
+{% timezone tz %}
+<div class="container section">
+  {% if role == "family" %}<p class="small"><a href="{% url 'mentorship:my' %}">← My Mentorship</a></p>
+  {% elif role == "mentor" %}<p class="small"><a href="{% url 'mentorship:mentor_bookings' %}">← Bookings</a></p>
+  {% else %}<p class="small"><a href="{% url 'owner:mentorship_booking' b.reference %}">← Owner view of this booking</a></p>{% endif %}
+
+  <div class="layout-side"><div>
+    <div class="row-between"><div><p class="eyebrow mb-1">{% if b.is_live %}Live session{% else %}Film review{% endif %} · {{ b.reference }}</p>
+      <h1 class="display-3 mb-0">{{ b.title }}</h1></div>
+      <span class="badge badge-{{ b.status_tone }}">{% if b.has_open_dispute %}Problem reported{% else %}{{ b.get_status_display }}{% endif %}</span></div>
+    <p class="muted mt-1">{% if role == "mentor" %}With {{ b.player.first_name }} (booked by {{ b.family.user.public_name }}){% else %}With <a href="{{ b.mentor.get_absolute_url }}">{{ b.mentor.display_name }}</a>, {{ b.mentor.college }}{% if role == "owner" %} · for {{ b.player }}{% else %} · for {{ b.player.first_name }}{% endif %}{% endif %}</p>
+
+    {# What happens next, in one sentence #}
+    <div class="status-banner">{% include "core/_icon.html" with name="clock" %}<div class="grow">
+      {% if b.status == "requested" %}{% if role == "mentor" %}<strong>New request.</strong> Accept or decline by {{ b.request_expires_at|date:"D M j, g:i A" }} {{ tz_label }}.{% else %}<strong>Waiting for {{ b.mentor.first_name }} to accept.</strong> Your card is held, not charged. If they don't reply by {{ b.request_expires_at|date:"D M j, g:i A" }}, the hold is released automatically.{% endif %}
+      {% elif b.status == "confirmed" and b.is_live and b.end > now %}<strong>You're booked.</strong> Join the video call from this page at the session time.
+      {% elif b.status == "confirmed" and b.is_live %}{% if role == "mentor" %}<strong>This session has ended.</strong> Mark it complete and add your feedback.{% else %}<strong>This session has ended.</strong> {{ b.mentor.first_name }} will mark it complete and may add written feedback.{% endif %}
+      {% elif b.status == "confirmed" %}{% if role == "family" %}<strong>Next: send your footage.</strong> Upload a video or share a private link below, then press Submit for review.{% else %}<strong>Waiting for footage.</strong> The {{ b.turnaround_days }}-day turnaround starts when it's submitted.{% endif %}
+      {% elif b.status == "submitted" %}{% if role == "mentor" %}<strong>Footage is ready.</strong> Please deliver your review by {{ b.due_at|date:"D M j, g:i A" }} {{ tz_label }}.{% else %}<strong>Sent.</strong> {{ b.mentor.first_name }} will deliver your review by {{ b.due_at|date:"D M j" }}.{% endif %}
+      {% elif b.status == "in_review" %}<strong>In review.</strong> Due by {{ b.due_at|date:"D M j, g:i A" }} {{ tz_label }}.
+      {% elif b.status == "completed" %}<strong>Completed</strong> {{ b.completed_at|date:"M j, Y" }}.{% if role == "family" and can_review %} How was it? <a href="#review">Leave a review</a>.{% endif %}
+      {% elif b.status == "payment_failed" %}<strong>The payment didn't go through,</strong> so nothing was booked. <a href="{{ b.mentor.get_absolute_url }}#packages">Try again</a>.
+      {% elif b.status == "declined" %}<strong>{{ b.mentor.first_name }} couldn't take this one.</strong> Your card hold was released.{% if b.cancel_reason %} “{{ b.cancel_reason }}”{% endif %}
+      {% elif b.status == "expired" %}<strong>This request expired</strong> without a reply, so the card hold was released.
+      {% elif b.status == "cancelled" %}<strong>{{ b.get_cancel_kind_display|default:"Cancelled" }}</strong> on {{ b.cancelled_at|date:"M j" }}.{% if b.refunded_cents %} {{ b.refunded_cents|money }} was refunded.{% endif %}
+      {% elif b.status == "refunded" %}<strong>Refunded:</strong> {{ b.refunded_cents|money }}.
+      {% else %}{{ b.get_status_display }}.{% endif %}
+      {% if b.has_open_dispute %}<br><span class="small">A problem was reported on {{ b.dispute_opened_at|date:"M j" }}. Our team is looking into it{% if role == "mentor" %} and your payout is paused until it's resolved{% endif %}.</span>{% endif %}
+    </div></div>
+
+    {% if b.is_live and b.start %}
+    <section class="meeting-card mt-2" aria-label="Session details">
+      <div class="when">{{ b.start|date:"l, F j" }}</div>
+      <p class="mb-2">{{ b.start|date:"g:i A" }} to {{ b.end|date:"g:i A" }} {{ tz_label }} · {{ b.duration_minutes }} minutes{% if role == "mentor" and b.customer_timezone != tz %} <span class="muted">(the family sees it in their own time zone)</span>{% endif %}</p>
+      {% if b.meeting_is_open and role != "owner" %}
+        {% if b.meeting_url %}<a class="btn btn-light btn-lg" href="{{ b.meeting_url }}" target="_blank" rel="noopener noreferrer">{% include "core/_icon.html" with name="video" %} Join video call</a>
+          <p class="small muted mt-1 mb-0">This link is private to you and {% if role == "family" %}{{ b.mentor.first_name }}{% else %}the family{% endif %}. Please don't share it.</p>
+        {% elif role == "mentor" %}<p class="mb-0">Add your video meeting link in <a class="on-dark" style="color:#fff" href="{% url 'mentorship:mentor_calendar' %}">Calendar settings</a> so the family can join.</p>
+        {% else %}<p class="mb-0 muted">The video link appears here as soon as {{ b.mentor.first_name }} adds it. We'll email you too.</p>{% endif %}
+      {% elif b.status == "requested" %}<p class="mb-0 muted">The video link appears here once the session is confirmed.</p>{% endif %}
+      {% if can_reschedule and not viewing_as %}<p class="mt-2 mb-0"><a class="btn btn-glass" href="{% url 'mentorship:reschedule' b.reference %}">Reschedule</a></p>{% endif %}
+    </section>
+    {% elif not b.is_live %}
+    <div class="card mt-2"><dl class="kv"><dt>Turnaround</dt><dd>{{ b.turnaround_days }} days from submission</dd>
+      {% if b.due_at %}<dt>Due</dt><dd>{{ b.due_at|date:"l, F j, g:i A" }} {{ tz_label }}</dd>{% endif %}
+      {% if b.submitted_at %}<dt>Submitted</dt><dd>{{ b.submitted_at|date:"M j, g:i A" }}</dd>{% endif %}</dl></div>
+    {% endif %}
+
+    {% if b.goals or b.questions %}
+    <section class="card mt-2"><h2>{% if role == "mentor" %}What they want to work on{% else %}Your goals and questions{% endif %}</h2>
+      {% if b.goals %}<h3 class="small muted mb-1">Goals</h3><p class="pre">{{ b.goals }}</p>{% endif %}
+      {% if b.questions %}<h3 class="small muted mb-1">Questions</h3><p class="pre mb-0">{{ b.questions }}</p>{% endif %}
+      {% if role == "mentor" %}<p class="small muted mt-1 mb-0">{{ b.player.first_name }}: {{ b.player.age_group }} · {{ b.player.get_level_display }} · {{ b.player.get_position_display }}</p>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if not b.is_live or b.package.accepts_footage or submissions %}
+    <section class="card mt-2" id="footage"><h2>Footage</h2>
+      {% if submissions %}<ul class="list">{% for s in submissions %}<li class="row-between"><div><strong>{{ s.title }}</strong> <span class="small muted">· {{ s.get_kind_display }} · {{ s.created_at|date:"M j" }}{% if s.size_bytes %} · {{ s.size_bytes|filesizeformat }}{% endif %}</span>
+          {% if s.notes %}<div class="small pre">{{ s.notes }}</div>{% endif %}</div>
+          <div class="row">{% if s.file %}<a class="btn btn-ghost" href="{% url 'mentorship:submission_file' s.pk %}" target="_blank" rel="noopener">{% include "core/_icon.html" with name="play" %} Watch</a>{% elif s.link_url %}<a class="btn btn-ghost" href="{{ s.link_url }}" target="_blank" rel="noopener noreferrer">{% include "core/_icon.html" with name="link" %} Open link</a>{% endif %}
+            {% if role == "family" and b.status == "confirmed" and not viewing_as %}<form method="post" action="{% url 'mentorship:action' b.reference 'remove-footage' %}" class="mb-0">{% csrf_token %}<input type="hidden" name="submission" value="{{ s.pk }}"><button class="btn btn-ghost" data-confirm="Remove this footage?">Remove</button></form>{% endif %}</div></li>{% endfor %}</ul>
+      {% else %}<p class="muted">{% if role == "family" %}Nothing added yet.{% else %}Nothing has been sent yet.{% endif %}</p>{% endif %}
+
+      {% if can_upload and not viewing_as %}
+      <details class="panel mt-2" {% if not submissions %}open{% endif %}><summary>Add footage</summary>
+        <form method="post" action="{% url 'mentorship:action' b.reference 'upload' %}" enctype="multipart/form-data" class="form">{% csrf_token %}
+          {% with form=sub_form %}{% include "core/_form.html" %}{% endwith %}
+          <p class="small muted">Up to {{ site.mentor_upload_max_mb }} MB per video. Only your mentor and our safety team can see it.</p>
+          <button class="btn btn-outline">Add footage</button></form></details>
+      {% endif %}
+      {% if role == "family" and not b.is_live and b.status == "confirmed" and submissions and not viewing_as %}
+        <form method="post" action="{% url 'mentorship:action' b.reference 'submit' %}" class="mt-2">{% csrf_token %}<button class="btn btn-lg">Submit for review</button>
+          <p class="small muted mt-1 mb-0">Once submitted, {{ b.mentor.first_name }} has {{ b.turnaround_days }} days to deliver. You can still add more footage until they start.</p></form>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if feedback or role == "mentor" and can_deliver %}
+    <section class="card mt-2" id="feedback">
+      <div class="row-between"><h2 class="mb-0">{% if role == "mentor" %}Your feedback{% else %}Feedback from {{ b.mentor.first_name }}{% endif %}</h2>
+        {% if feedback and not feedback.delivered_at %}<span class="badge badge-warn">Draft, not delivered</span>{% elif feedback %}<span class="small muted">Delivered {{ feedback.delivered_at|date:"M j" }}</span>{% endif %}</div>
+      {% if feedback %}
+        <p class="pre mt-2">{{ feedback.summary }}</p>
+        {% if feedback.strengths or feedback.improvements %}<div class="grid grid-2">
+          {% if feedback.strengths %}<div><h3>Strengths</h3><p class="pre">{{ feedback.strengths }}</p></div>{% endif %}
+          {% if feedback.improvements %}<div><h3>Areas to improve</h3><p class="pre">{{ feedback.improvements }}</p></div>{% endif %}</div>{% endif %}
+        {% if feedback.timestamp_list %}<h3>Moments in the footage</h3><ul class="ts-list">{% for t, note in feedback.timestamp_list %}<li><code>{{ t }}</code><span>{{ note }}</span></li>{% endfor %}</ul>{% endif %}
+        {% if feedback.recommendation_list %}<h3 class="mt-2">Recommendations</h3><ul class="list">{% for r in feedback.recommendation_list %}<li class="row-between"><span>{{ r }}</span>
+          {% if role == "family" and not viewing_as %}{% if r in saved %}<span class="small" style="color:var(--ok);font-weight:700">✓ In My Development</span>{% else %}<form method="post" action="{% url 'mentorship:action' b.reference 'save' %}" class="mb-0">{% csrf_token %}<input type="hidden" name="text" value="{{ r }}"><button class="btn btn-ghost">Save to My Development</button></form>{% endif %}{% endif %}</li>{% endfor %}</ul>{% endif %}
+        <div class="row mt-2">{% if feedback.media_url %}<a class="btn btn-ghost" href="{{ feedback.media_url }}" target="_blank" rel="noopener noreferrer">{% include "core/_icon.html" with name="video" %} Watch the breakdown</a>{% endif %}
+          {% if feedback.attachment %}<a class="btn btn-ghost" href="{% url 'mentorship:feedback_file' feedback.pk %}" target="_blank" rel="noopener">{% include "core/_icon.html" with name="film" %} {{ feedback.attachment_name|default:"Open the breakdown file" }}</a>{% endif %}</div>
+      {% elif role == "mentor" %}<p class="muted mt-1">Write a summary, strengths, areas to improve, timestamped notes and recommendations the player can save to their development plan.</p>{% endif %}
+      {% if role == "mentor" and can_deliver and not viewing_as %}<a class="btn mt-1" href="{% url 'mentorship:feedback_edit' b.reference %}">{% if feedback %}Edit feedback{% else %}Write feedback{% endif %}</a>{% endif %}
+    </section>
+    {% endif %}
+
+    {% if not viewing_as and role != "owner" %}
+    <div class="stack mt-3">
+      {% if role == "mentor" and b.status == "requested" %}
+        <div class="card"><h3>Reply to this request</h3><p class="small">You earn {{ b.mentor_earnings_cents|money }} after the platform's {{ b.commission_pct|floatformat:"-2" }}% commission.</p>
+          <form method="post" action="{% url 'mentorship:action' b.reference 'accept' %}">{% csrf_token %}<button class="btn btn-lg">Accept</button></form>
+          <form method="post" action="{% url 'mentorship:action' b.reference 'decline' %}" class="form mt-2">{% csrf_token %}<div class="field"><label for="dreason">Reason for declining (shared with the family)</label><input id="dreason" type="text" name="reason" maxlength="500"></div><button class="btn btn-ghost">Decline</button></form></div>
+      {% endif %}
+      {% if role == "mentor" and b.status == "submitted" %}<div class="card"><h3>Ready to start?</h3><p class="small">Marking it as in review tells the family you're on it. They can no longer cancel once you start.</p>
+        <form method="post" action="{% url 'mentorship:action' b.reference 'start-review' %}">{% csrf_token %}<button class="btn">Start review</button></form></div>{% endif %}
+      {% if can_complete %}<div class="card"><h3>How did it go?</h3><p class="small">Marking it complete starts the {{ site.issue_window_hours }}-hour window before your payout is released.</p>
+        <form method="post" action="{% url 'mentorship:action' b.reference 'complete' %}">{% csrf_token %}<button class="btn">Mark complete</button></form></div>{% endif %}
+
+      {% if can_review %}<div class="card" id="review"><h3>Leave a review</h3><form method="post" action="{% url 'mentorship:action' b.reference 'review' %}" class="form">{% csrf_token %}
+        <fieldset><legend>Overall rating</legend><div class="choices inline">{% for n in "54321" %}<label class="check"><input type="radio" name="rating" value="{{ n }}" required> <span>{{ n }} ★</span></label>{% endfor %}</div></fieldset>
+        <div class="form-row">{% for f in review_form %}{% if f.name in "communication advice_quality value" %}{% include "core/_field.html" with field=f %}{% endif %}{% endfor %}</div>
+        <div class="field"><label for="rtext">Your review</label><textarea id="rtext" name="text" rows="4" maxlength="1500" minlength="20" required></textarea><div class="help">We show your first name and your player's age group, never your child's name.</div></div>
+        <button class="btn">Post review</button></form></div>{% endif %}
+      {% if review %}<div class="card"><h3>{% if role == "mentor" %}Their review{% else %}Your review{% endif %}</h3><span class="stars">{{ review.rating|stars }}</span><p>{{ review.text }}</p>{% if review.reply %}<div class="reply"><strong>{{ b.mentor.first_name }} replied:</strong> {{ review.reply }}</div>{% elif role == "mentor" %}<a class="small" href="{% url 'mentorship:mentor_reviews' %}">Reply to this review</a>{% endif %}</div>{% endif %}
+
+      {% if terms and terms.allowed %}<details class="panel"><summary>Cancel {% if b.is_live %}this session{% else %}this review{% endif %}</summary>
+        <p>{{ terms.message }}{% if terms.refund_cents and b.status != "requested" %} Refund: <strong>{{ terms.refund_cents|money }}</strong>.{% endif %}</p>
+        <form method="post" action="{% url 'mentorship:action' b.reference 'cancel' %}" class="form">{% csrf_token %}
+          <div class="field"><label for="creason">Reason{% if role == "mentor" %} (shared with the family){% else %} (optional){% endif %}</label><input id="creason" type="text" name="reason" maxlength="500"></div>
+          <button class="btn btn-danger" data-confirm="Cancel this booking?">Cancel booking</button></form></details>
+      {% elif terms and b.status in "confirmed submitted in_review" %}<p class="small muted">{{ terms.message }}</p>{% endif %}
+
+      {% if can_dispute %}<details class="panel" id="problem"><summary>Report a problem</summary>
+        <form method="post" action="{% url 'mentorship:action' b.reference 'dispute' %}" class="form">{% csrf_token %}<p class="small">Reporting pauses {{ b.mentor.first_name }}'s payout and alerts our team, who reply within 1 business day.</p>
+          <div class="field"><label for="dreason2">What went wrong?</label><textarea id="dreason2" name="reason" rows="3" required minlength="10"></textarea></div>
+          <button class="btn btn-outline">Send report</button></form></details>{% endif %}
+    </div>
+    {% endif %}
+    <p class="small mt-3"><a href="{% url 'core:report' %}?mbooking={{ b.reference }}">Report a safety concern about this booking</a></p>
+  </div>
+
+  <aside class="stack">
+    {% if role != "owner" %}<div class="card"><h3>Questions?</h3><a class="btn btn-outline btn-block" href="{% if role == 'family' %}{% url 'messaging:start_mentor' b.mentor.slug %}{% else %}{% url 'messaging:inbox' %}{% endif %}">{% include "core/_icon.html" with name="chat" %} Message {% if role == "family" %}{{ b.mentor.first_name }}{% else %}the family{% endif %}</a></div>{% endif %}
+
+    <div class="card"><h3>Payment</h3><table class="price-lines">
+      {% if role == "mentor" %}
+        <tr><td>Session price</td><td>{{ b.price_cents|money }}</td></tr>
+        <tr><td>Platform commission ({{ b.commission_pct|floatformat:"-2" }}%)</td><td>-{{ b.commission_cents|money }}</td></tr>
+        {% if b.mentor_refunded_cents %}<tr><td>Refunded share</td><td>-{{ b.mentor_refunded_cents|money }}</td></tr>{% endif %}
+        <tr class="total"><td>Your earnings</td><td>{{ b.mentor_net_cents|money }}</td></tr>
+        <tr><td>Payout</td><td>{% if b.payout_status == "paid" %}Paid {{ b.paid_out_at|date:"M j" }}{% elif b.payout_status == "pending" and b.payout_hold_until %}Releases {{ b.payout_hold_until|date:"M j, g:i A" }}{% else %}{{ b.get_payout_status_display }}{% endif %}</td></tr>
+      {% else %}
+        <tr><td>{{ b.title }}</td><td>{{ b.price_cents|money }}</td></tr>
+        <tr class="total"><td>{% if b.payment_status == "authorized" %}Card hold{% elif b.is_paid or b.payment_status == "refunded" %}Charged{% else %}Charged{% endif %}</td><td>{% if b.is_paid or b.payment_status == "authorized" or b.payment_status == "refunded" %}{{ b.price_cents|money }}{% else %}$0.00{% endif %}</td></tr>
+        {% if b.refunded_cents %}<tr><td>Refunded</td><td>{{ b.refunded_cents|money }}</td></tr>{% endif %}
+        <tr><td>Status</td><td>{{ b.get_payment_status_display }}{% if b.card_last4 %} · {{ b.card_brand }} ••{{ b.card_last4 }}{% endif %}</td></tr>
+      {% endif %}</table></div>
+
+    <div class="card"><h3>History</h3><ol class="timeline">{% for e in events %}<li><strong>{{ e.message }}</strong><br><span class="small muted">{{ e.created_at|date:"M j, g:i A" }}</span></li>{% endfor %}</ol></div>
+    {% if b.category.disclaimer %}<p class="disclaimer">{% include "core/_icon.html" with name="shield" %}<span>{{ b.category.disclaimer }}</span></p>{% endif %}
+  </aside></div>
+</div>
+{% endtimezone %}
+{% endblock %}

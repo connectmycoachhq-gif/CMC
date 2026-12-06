@@ -1,0 +1,5 @@
+<form method="get" class="tz-switch">{% for k, v in request.GET.items %}{% if k != "tz" %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+  <label for="tz-pick" class="small muted mb-0" style="font-weight:600">Times shown in</label>
+  <select id="tz-pick" name="tz" data-autosubmit>{% for v, l in tz_choices %}<option value="{{ v }}" {% if v == tz %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <noscript><button class="btn btn-ghost">Change</button></noscript>
+</form>

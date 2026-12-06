@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Find a mentor · ConnectMyCoach Mentorship{% endblock %}
+{% block content %}
+<section class="market-head">
+  <div class="container">
+    <p class="eyebrow">Mentorship</p>
+    <h1 class="display-3 mb-1">Find your mentor</h1>
+    <p class="muted mb-0">Current and former college players, every one reviewed before they appear here.</p>
+    <form method="get" class="market-search" role="search">
+      {% for k, v in g.items %}{% if k != "q" and k != "page" %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+      <label class="sr-only" for="mq">Search mentors</label><input id="mq" type="search" name="q" value="{{ g.q }}" placeholder="Name, college or specialty">
+      <button class="btn">Search</button>
+    </form>
+    <nav class="chip-row" aria-label="Areas of expertise">
+      <a class="pill {% if not g.category %}is-active{% endif %}" href="?{% for k, v in g.items %}{% if k != 'category' %}{{ k }}={{ v|urlencode }}&{% endif %}{% endfor %}">All</a>
+      {% for c in categories %}<a class="pill {% if g.category == c.slug %}is-active{% endif %}" href="?{% for k, v in g.items %}{% if k != 'category' %}{{ k }}={{ v|urlencode }}&{% endif %}{% endfor %}category={{ c.slug }}">{{ c.name }}</a>{% endfor %}
+    </nav>
+  </div>
+</section>
+<div class="container section">
+  <div class="layout-side market-layout">
+    <div>
+      <div class="row-between mb-2">
+        <p class="mb-0"><strong>{{ mentors|length }}</strong> mentor{{ mentors|length|pluralize }}{% if filtered %} · <a href="{% url 'mentorship:marketplace' %}">Clear filters</a>{% endif %}</p>
+        {% include "mentorship/_tz_switch.html" %}
+      </div>
+      {% if mentors %}<div class="mentor-grid">{% for m in mentors %}{% include "mentorship/_mentor_card.html" %}{% endfor %}</div>
+      {% else %}<div class="card empty">{% include "core/_icon.html" with name="people" %}<p class="mb-1"><strong>No mentors match those filters yet.</strong></p><p class="mb-0"><a href="{% url 'mentorship:marketplace' %}">See every mentor</a></p></div>{% endif %}
+    </div>
+    <aside class="sticky">
+      <details class="filter-toggle card" open>
+        <summary>Filters</summary>
+        <form method="get" class="form filter-grid mt-1">
+          {% if g.q %}<input type="hidden" name="q" value="{{ g.q }}">{% endif %}{% if g.category %}<input type="hidden" name="category" value="{{ g.category }}">{% endif %}
+          <div><label for="f-div">College division</label><select id="f-div" name="division">{% for v, l in division_choices %}<option value="{{ v }}" {% if g.division == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div><label for="f-pos">Position</label><select id="f-pos" name="position">{% for v, l in position_choices %}<option value="{{ v }}" {% if g.position == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+          <div><label for="f-status">Player</label><select id="f-status" name="status"><option value="">Current or former</option><option value="current" {% if g.status == "current" %}selected{% endif %}>Current college players</option><option value="former" {% if g.status == "former" %}selected{% endif %}>Former college players</option><option value="mentor" {% if g.status == "mentor" %}selected{% endif %}>Experienced mentors</option></select></div>
+          <div><label for="f-price">Price</label><select id="f-price" name="max_price"><option value="">Any price</option><option value="40" {% if g.max_price == "40" %}selected{% endif %}>From $40 or less</option><option value="60" {% if g.max_price == "60" %}selected{% endif %}>From $60 or less</option><option value="100" {% if g.max_price == "100" %}selected{% endif %}>From $100 or less</option></select></div>
+          <div><label for="f-av">Availability</label><select id="f-av" name="available"><option value="">Any time</option><option value="week" {% if g.available == "week" %}selected{% endif %}>Open in the next 7 days</option><option value="2weeks" {% if g.available == "2weeks" %}selected{% endif %}>Open in the next 2 weeks</option></select></div>
+          <div><label for="f-rating">Rating</label><select id="f-rating" name="rating"><option value="">Any rating</option><option value="4.5" {% if g.rating == "4.5" %}selected{% endif %}>4.5 and up</option><option value="4" {% if g.rating == "4" %}selected{% endif %}>4 and up</option></select></div>
+          <div><label for="f-format">Format</label><select id="f-format" name="format"><option value="">Live or review</option><option value="live" {% if g.format == "live" %}selected{% endif %}>Live video sessions</option><option value="async" {% if g.format == "async" %}selected{% endif %}>Film and video reviews</option></select></div>
+          <div><label for="f-sort">Sort by</label><select id="f-sort" name="sort"><option value="recommended">Recommended</option><option value="rating" {% if sort == "rating" %}selected{% endif %}>Highest rated</option><option value="price_low" {% if sort == "price_low" %}selected{% endif %}>Price: low to high</option><option value="price_high" {% if sort == "price_high" %}selected{% endif %}>Price: high to low</option><option value="sessions" {% if sort == "sessions" %}selected{% endif %}>Most sessions</option></select></div>
+          <div class="wide" style="grid-column:1/-1"><button class="btn btn-block">Show mentors</button></div>
+        </form>
+      </details>
+      <div class="card mt-2"><h3 class="mb-1">Played in college?</h3><p class="small muted">Share what you've learned and earn on your own schedule.</p><a class="btn btn-outline btn-block" href="{% url 'mentorship:apply' %}">Become a Mentor</a></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

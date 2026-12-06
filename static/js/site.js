@@ -1,3 +1,4 @@
+document.documentElement.classList.add("js");
 // Small progressive enhancements. Every page works without JavaScript.
 document.addEventListener("click", function (e) {
   // "Use my location" on search forms (F-08)
@@ -44,4 +45,59 @@ syncDependents();
   function sync() { document.querySelectorAll("details.filter-toggle").forEach(function (d) { if (wide.matches) d.open = true; }); }
   sync();
   if (wide.addEventListener) wide.addEventListener("change", sync);
+})();
+
+
+// Gentle reveal-on-scroll for the mentorship and Our Story pages.
+(function () {
+  var items = document.querySelectorAll(".reveal, .reveal-stagger");
+  if (!items.length) return;
+  if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    items.forEach(function (el) { el.classList.add("is-in"); });
+    return;
+  }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("is-in"); io.unobserve(e.target); } });
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+  items.forEach(function (el) { io.observe(el); });
+})();
+
+// Highlight the current section in an in-page section menu.
+(function () {
+  var nav = document.querySelector("[data-section-nav]");
+  if (!nav || !("IntersectionObserver" in window)) return;
+  var links = {};
+  nav.querySelectorAll("a[href^='#']").forEach(function (a) { links[a.getAttribute("href").slice(1)] = a; });
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting && links[e.target.id]) {
+        Object.values(links).forEach(function (a) { a.classList.remove("is-current"); });
+        links[e.target.id].classList.add("is-current");
+        var bar = nav.querySelector(".container");
+        if (bar) bar.scrollLeft = Math.max(0, links[e.target.id].offsetLeft - 24);
+      }
+    });
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  Object.keys(links).forEach(function (id) { var el = document.getElementById(id); if (el) io.observe(el); });
+})();
+
+// Time zone pickers submit themselves.
+document.querySelectorAll("select[data-autosubmit]").forEach(function (s) { s.addEventListener("change", function () { s.form.submit(); }); });
+
+// Live "what you earn" preview on the mentor package form. The server recalculates everything; this is only a preview.
+(function () {
+  var cfg = document.querySelector("[data-earn-from]");
+  if (!cfg) return;
+  var input = document.querySelector(cfg.getAttribute("data-earn-from"));
+  var pct = parseFloat(cfg.getAttribute("data-earn-pct")) || 0;
+  var fmt = function (c) { return "$" + (c / 100).toFixed(2); };
+  function update() {
+    var cents = Math.round(parseFloat((input && input.value) || "0") * 100);
+    var ok = cents > 0;
+    var fee = Math.floor(cents * pct / 100 + 0.5);
+    document.querySelector("[data-earn-price]").textContent = ok ? fmt(cents) : "—";
+    document.querySelector("[data-earn-fee]").textContent = ok ? fmt(fee) : "—";
+    document.querySelector("[data-earn-net]").textContent = ok ? fmt(cents - fee) : "—";
+  }
+  if (input) { input.addEventListener("input", update); update(); }
 })();

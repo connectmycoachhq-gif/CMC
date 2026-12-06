@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import mentorship as mv
 from . import views
 
 app_name = "owner"
@@ -34,4 +35,20 @@ urlpatterns = [
     path("audit/", views.audit_log, name="audit"),
     path("outbox/", views.outbox, name="outbox"),
     path("owners/", views.owners, name="owners"),
+    # Mentorship marketplace
+    path("mentorship/", mv.overview, name="mentorship"),
+    path("mentorship/mentors/", mv.mentors, name="mentors"),
+    path("mentorship/mentors/<int:pk>/", mv.mentor, name="mentor"),
+    path("mentorship/credentials/<int:pk>/", mv.credential_file, name="mentor_credential"),
+    path("mentorship/bookings/", mv.bookings, name="mentorship_bookings"),
+    path("mentorship/bookings/<str:reference>/", mv.booking, name="mentorship_booking"),
+    path("mentorship/transactions/", mv.transactions, name="mentorship_transactions"),
+    path("mentorship/categories/", mv.categories, name="mentorship_categories"),
+    path("mentorship/categories/new/", mv.category, name="mentorship_category_new"),
+    path("mentorship/categories/<int:pk>/", mv.category, name="mentorship_category"),
+    # Our Story and page copy
+    path("story/", mv.story, name="story"),
+    path("story/sections/<int:pk>/", mv.story_section, name="story_section"),
+    path("story/founders/new/", mv.founder, name="founder_new"),
+    path("story/founders/<int:pk>/", mv.founder, name="founder"),
 ]

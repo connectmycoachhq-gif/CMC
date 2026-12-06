@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Become a Mentor · ConnectMyCoach{% endblock %}
+{% block description %}Played college soccer? Mentor the next generation with live video sessions and film reviews. Set your own prices and schedule.{% endblock %}
+{% block content %}
+<section class="pitch-hero section-lg">
+  <div class="container hero-grid">
+    <div>
+      <p class="eyebrow light">Become a Mentor</p>
+      <h1 class="display">Share what got you there.</h1>
+      <p class="lead">Current and former college players mentor young athletes over live video and film reviews. You set your prices, your schedule and the services you offer.</p>
+      <div class="hero-proof"><span>{% include "core/_icon.html" with name="check" %} Keep {{ keep_pct|floatformat:"-2" }}% of every booking</span><span>{% include "core/_icon.html" with name="clock" %} Work around your season</span><span>{% include "core/_icon.html" with name="shield" %} Payments and scheduling handled</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section-lg">
+  <div class="container">
+    <ol class="journey reveal-stagger">
+      <li><h3>Apply</h3><p>Tell us about your playing career and upload a photo.</p></li>
+      <li><h3>Get verified</h3><p>We check your playing history{% if site.mentor_requires_background_check %} and run a background check{% endif %}.</p></li>
+      <li><h3>Set up</h3><p>Choose your services, prices and weekly hours while you wait.</p></li>
+      <li><h3>Get booked</h3><p>Players book and pay online. You meet over video or review their film.</p></li>
+      <li><h3>Get paid</h3><p>Earnings go to your bank once a session is complete.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section-tint section-lg" id="apply">
+  <div class="container"><div class="layout-side"><div>
+    <h2 class="display-3">Your application</h2>
+    <p class="muted">Takes about 10 minutes. We review applications within 2 business days.</p>
+    {% if form.errors or acct.errors %}<div class="alert alert-error" role="alert">Please check the highlighted fields below.</div>{% endif %}
+    <form method="post" enctype="multipart/form-data" class="form" novalidate>{% csrf_token %}
+      {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+      {% if acct %}<section class="card mb-2"><h3>1. Your account</h3>
+        <div class="form-row">{% include "core/_field.html" with field=acct.first_name %}{% include "core/_field.html" with field=acct.last_name %}</div>
+        {% include "core/_field.html" with field=acct.email %}{% include "core/_field.html" with field=acct.password %}{% include "core/_field.html" with field=acct.is_adult %}
+        <p class="small muted mb-0">Already have an account? <a href="{% url 'accounts:login' %}?next={% url 'mentorship:apply' %}">Log in first</a>.</p>
+      </section>{% endif %}
+
+      <section class="card mb-2"><h3>{% if acct %}2{% else %}1{% endif %}. Your playing background</h3>
+        <div class="form-row">{% include "core/_field.html" with field=form.college %}{% include "core/_field.html" with field=form.division %}</div>
+        <div class="form-row">{% include "core/_field.html" with field=form.team %}{% include "core/_field.html" with field=form.position %}</div>
+        {% include "core/_field.html" with field=form.playing_status %}
+        <div class="form-row">{% include "core/_field.html" with field=form.grad_year %}{% include "core/_field.html" with field=form.years_playing %}</div>
+        {% include "core/_field.html" with field=form.playing_experience %}
+        {% include "core/_field.html" with field=form.achievements %}
+      </section>
+
+      <section class="card mb-2"><h3>{% if acct %}3{% else %}2{% endif %}. Your mentor profile</h3>
+        {% include "core/_field.html" with field=form.photo %}
+        {% include "core/_field.html" with field=form.headline %}
+        {% include "core/_field.html" with field=form.bio %}
+        {% include "core/_field.html" with field=form.categories %}
+        {% include "core/_field.html" with field=form.specialties %}
+        <div class="form-row">{% include "core/_field.html" with field=form.city %}{% include "core/_field.html" with field=form.state %}</div>
+        {% include "core/_field.html" with field=form.timezone %}
+      </section>
+
+      <section class="card mb-2"><h3>{% if acct %}4{% else %}3{% endif %}. Verification</h3>
+        <p class="small muted">Only our team sees this. It's how we confirm you played where you say you did.</p>
+        {% include "core/_field.html" with field=form.roster_url %}
+        {% include "core/_field.html" with field=form.credential_title %}
+        {% include "core/_field.html" with field=form.credential_file %}
+      </section>
+
+      <section class="card mb-2"><h3>{% if acct %}5{% else %}4{% endif %}. Agreement</h3>
+        <p class="disclaimer">{% include "core/_icon.html" with name="shield" %}<span>Mentors share experience and advice. You must never promise recruitment, admission, scholarships or a roster spot, and all contact with players stays on ConnectMyCoach.</span></p>
+        <p class="small">ConnectMyCoach keeps a {{ site.mentor_commission_pct|floatformat:"-2" }}% commission on each booking; you keep the rest. Card processing costs are covered by us. Read the full <a href="{% url 'core:legal' 'mentor-agreement' %}" target="_blank" rel="noopener">Mentor Agreement</a>.</p>
+        {% include "core/_field.html" with field=form.agree %}
+      </section>
+      <button class="btn btn-lg btn-block">Submit application</button>
+    </form>
+  </div>
+  <aside class="stack sticky">
+    <div class="card"><h3>Who can apply</h3><ul class="ticks small mb-0">
+      <li>Current or former college players (any division), or professional players</li><li>18 or older</li>
+      {% if site.mentor_requires_background_check %}<li>Willing to complete a background check</li>{% endif %}
+      <li>Comfortable mentoring young athletes and their parents</li></ul></div>
+    <div class="card"><h3>What you can offer</h3><ul class="ticks small mb-0"><li>30 and 60 minute live video sessions</li><li>Game film and highlight reel reviews</li><li>Specialized packages you design</li></ul></div>
+    <div class="card"><h3>Your earnings</h3><p class="small mb-1">Example: on a $100 session you earn <strong>${{ keep_pct|floatformat:"0" }}</strong>.</p><p class="small muted mb-0">Paid to your bank through our payment partner after each completed session.</p></div>
+  </aside></div></div>
+</section>
+{% endblock %}

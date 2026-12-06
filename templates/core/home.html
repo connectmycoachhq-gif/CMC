@@ -42,10 +42,25 @@
   </div>
 </section>
 
+<section class="pitch-hero section-lg on-dark">
+  <div class="container split" style="align-items:center">
+    <div class="reveal"><p class="eyebrow">Mentorship · online, anywhere</p>
+      <h2 class="display-2">Learn from players who have been there.</h2>
+      <p class="lead">Live video sessions and film reviews with current and former college players: recruiting, game breakdowns, highlight film and life as a college athlete.</p>
+      <div class="row mt-2"><a class="btn btn-lg btn-light" href="{% url 'mentorship:marketplace' %}">Find Your Mentor {% include "core/_icon.html" with name="arrow" cls="icon-arrow" %}</a><a class="btn btn-lg btn-glass" href="{% url 'mentorship:apply' %}">Become a Mentor</a></div></div>
+    <ul class="diff-list one-col reveal-stagger">
+      <li><span class="icon-badge">{% include "core/_icon.html" with name="compass" %}</span>College pathway and recruiting guidance</li>
+      <li><span class="icon-badge">{% include "core/_icon.html" with name="film" %}</span>Game and highlight film breakdowns</li>
+      <li><span class="icon-badge">{% include "core/_icon.html" with name="graduation" %}</span>What college soccer is really like</li>
+    </ul>
+  </div>
+</section>
+
 <section class="section">
   <div class="container container-narrow">
     <h2>{{ site.mission_title }}</h2>
     <p class="pre" style="font-size:1.1rem">{{ site.mission_text }}</p>
+    <p><a href="{% url 'core:our_story' %}">Read our story and meet the founders →</a></p>
   </div>
 </section>
 

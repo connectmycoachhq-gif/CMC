@@ -1,0 +1,20 @@
+{% extends "mentorship/mentor/base.html" %}
+{% block mtitle %}{% if pkg %}Edit {{ pkg.title }}{% else %}New package{% endif %}{% endblock %}
+{% block heading %}{% if pkg %}Edit package{% else %}New package{% endif %}{% endblock %}
+{% block actions %}<a class="btn btn-ghost" href="{% url 'mentorship:mentor_services' %}">← All services</a>{% endblock %}
+{% block mentor %}
+<div class="layout-side"><div>
+  <form method="post" class="form card" novalidate>{% csrf_token %}
+    {% include "core/_form.html" %}
+    <button class="btn btn-lg">{% if pkg %}Save package{% else %}Create package{% endif %}</button>
+  </form>
+</div>
+<aside class="stack sticky">
+  <div class="card"><h3>What you earn</h3>
+    <div class="money-split mb-1"><div><span>Price</span><strong data-earn-price>—</strong></div><div><span>Commission ({{ commission|floatformat:"-2" }}%)</span><strong data-earn-fee>—</strong></div><div><span>You earn</span><strong data-earn-net>—</strong></div></div>
+    <p class="small muted mb-0">The commission is set by ConnectMyCoach and can't be changed here. Card processing costs are covered by us.</p>
+    <span hidden data-earn-from="#id_price" data-earn-pct="{{ commission }}"></span></div>
+  <div class="card"><h3>Formats</h3><ul class="list small mb-0"><li><strong>Live video:</strong> a booked time on your calendar. Families join from their booking page.</li><li><strong>Film review:</strong> no calendar time. The player sends footage and you deliver written feedback within your turnaround.</li></ul></div>
+  {% if form.instance.category.disclaimer %}<p class="disclaimer">{% include "core/_icon.html" with name="shield" %}<span>{{ form.instance.category.disclaimer }}</span></p>{% endif %}
+</aside></div>
+{% endblock %}

@@ -5,6 +5,8 @@
   <h1>Create your account</h1>
   <form method="post" class="form" novalidate>{% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
+    {% if purpose %}<input type="hidden" name="purpose" value="{{ purpose }}">
+    <p class="alert alert-info">Mentorship happens online, so families anywhere can join. ZIP code is optional. Mentors apply on the <a href="{% url 'mentorship:apply' %}">Become a Mentor</a> page.</p>{% endif %}
     {% if form.non_field_errors %}<div class="alert alert-error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
     <fieldset><legend class="sr-only">I am signing up as</legend>
       <div class="role-toggle">{% for opt in form.role %}<label class="choice-card" for="{{ opt.id_for_label }}">{{ opt.tag }} {{ opt.choice_label }}</label>{% endfor %}</div>

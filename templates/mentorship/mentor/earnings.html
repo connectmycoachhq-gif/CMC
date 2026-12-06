@@ -1,0 +1,39 @@
+{% extends "mentorship/mentor/base.html" %}{% load tz %}
+{% block mtitle %}Earnings{% endblock %}
+{% block heading %}Earnings{% endblock %}
+{% block mentor %}{% timezone m.timezone %}
+<div class="kpis cols-3 mb-2">
+  {% include "mentorship/_kpi.html" with label="Total earned" value=money.net|money hint="After commission and refunds" %}
+  {% include "mentorship/_kpi.html" with label="Paid to your bank" value=money.paid_out|money %}
+  {% include "mentorship/_kpi.html" with label="Pending payout" value=money.pending|money hint="Completed, in the hold period" %}
+</div>
+<div class="layout-side"><div class="stack">
+  <section class="card"><h2>How your money is calculated</h2>
+    <table class="price-lines">
+      <tr><td>Bookings (what families paid)</td><td>{{ money.gross|money }}</td></tr>
+      {% if money.refunds %}<tr><td>Refunds to families</td><td>-{{ money.refunds|money }}</td></tr>{% endif %}
+      <tr><td>Platform commission ({{ site.mentor_commission_pct|floatformat:"-2" }}%)</td><td>-{{ money.commission|money }}</td></tr>
+      <tr class="total"><td>Your earnings</td><td>{{ money.net|money }}</td></tr>
+      <tr><td>Still to come (sessions not yet complete)</td><td>{{ money.not_due|money }}</td></tr>
+    </table>
+    <p class="small muted mt-1 mb-0">Card processing costs are paid by ConnectMyCoach, not deducted from your earnings. The commission is set by ConnectMyCoach and applies to new bookings only.</p>
+  </section>
+  <section class="card"><h2>Bookings</h2>
+    {% if payouts %}<div class="table-wrap"><table class="table"><thead><tr><th>Booking</th><th>Player</th><th class="right">Your earnings</th><th>Payout</th></tr></thead><tbody>
+      {% for b in payouts %}<tr><td><a href="{{ b.get_absolute_url }}">{{ b.title }}</a><div class="small muted">{{ b.reference }}{% if b.completed_at %} · completed {{ b.completed_at|date:"M j" }}{% endif %}</div></td><td>{{ b.player.first_name }}</td><td class="right">{{ b.mentor_net_cents|money }}</td>
+        <td>{% if b.payout_status == "paid" %}<span class="badge badge-ok">Paid {{ b.paid_out_at|date:"M j" }}</span>{% elif b.payout_status == "on_hold" %}<span class="badge badge-bad">On hold</span>{% elif b.payout_status == "pending" %}<span class="badge badge-warn">Releases {{ b.payout_hold_until|date:"M j" }}</span>{% else %}<span class="badge badge-muted">{{ b.get_payout_status_display }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="muted mb-0">Your paid bookings appear here.</p>{% endif %}
+  </section>
+  {% if txns %}<section class="card"><h2>Payout history</h2><div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Type</th><th>Booking</th><th class="right">Amount</th></tr></thead><tbody>
+    {% for t in txns %}<tr><td>{{ t.created_at|date:"M j, Y" }}</td><td>{{ t.get_kind_display }}</td><td>{% if t.mentorship_booking %}<a href="{{ t.mentorship_booking.get_absolute_url }}">{{ t.mentorship_booking.reference }}</a>{% endif %}</td><td class="right">{% if t.kind == "transfer_reversal" %}-{% endif %}{{ t.amount_cents|money }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+</div>
+<aside class="stack">
+  <section class="card"><h3>Payout account</h3>
+    {% if m.can_be_paid %}<p class="mb-1"><span class="badge badge-ok">✓ Connected</span></p><p class="small muted mb-0">Earnings are sent automatically once a booking is complete and the {{ site.issue_window_hours }}-hour hold has passed.</p>
+    {% else %}<p class="small">Connect a bank account through our payment partner to receive your earnings. We never see your bank details.</p>
+      {% if gateway_test %}<p class="test-note small">Test mode: this connects a simulated account. With live payments switched on, this opens Stripe's secure onboarding.</p>{% endif %}
+      <form method="post" action="{% url 'mentorship:mentor_connect' %}">{% csrf_token %}<button class="btn btn-block">Connect payout account</button></form>{% endif %}
+  </section>
+  <section class="card"><h3>When you get paid</h3><ul class="list small mb-0"><li>Live sessions: after you mark the session complete (or {{ site.auto_complete_hours }} hours after it ends).</li><li>Film reviews: after you deliver your feedback.</li><li>Then a {{ site.issue_window_hours }}-hour window in which the family can report a problem.</li></ul></section>
+</aside></div>
+{% endtimezone %}{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "mentorship/mentor/base.html" %}{% load tz %}
+{% block mtitle %}Reviews{% endblock %}
+{% block heading %}Reviews{% endblock %}
+{% block mentor %}{% timezone m.timezone %}
+{% if m.rating_count %}<div class="card mb-2 row" style="gap:22px;align-items:center"><div><div class="rating-big">{{ m.rating_avg|floatformat:1 }}</div><span class="stars" aria-hidden="true">{{ m.rating_avg|stars }}</span></div><p class="mb-0">{{ m.rating_count }} review{{ m.rating_count|pluralize }} from families who completed a session with you.</p></div>{% endif %}
+{% for r in reviews %}
+<div class="card mb-2"><div class="row-between"><span class="stars" aria-label="{{ r.rating }} out of 5 stars">{{ r.rating|stars }}</span><span class="small muted">{{ r.created_at|date:"M j, Y" }} · <a href="{{ r.booking.get_absolute_url }}">{{ r.booking.title }}</a></span></div>
+  {% if r.is_hidden %}<p class="small"><span class="badge badge-muted">Hidden by ConnectMyCoach</span>{% if r.hidden_reason %} {{ r.hidden_reason }}{% endif %}</p>{% endif %}
+  <p class="mt-1">{{ r.text }}</p>
+  <p class="small muted">{{ r.reviewer_label }}{% if r.communication %} · Communication {{ r.communication }}/5{% endif %}{% if r.advice_quality %} · Advice {{ r.advice_quality }}/5{% endif %}{% if r.value %} · Value {{ r.value }}/5{% endif %}</p>
+  {% if r.reply %}<div class="reply"><strong>Your reply:</strong> {{ r.reply }}</div>
+  {% else %}<form method="post" class="form mt-1">{% csrf_token %}<input type="hidden" name="review" value="{{ r.pk }}"><div class="field"><label for="reply{{ r.pk }}">Reply publicly (optional)</label><textarea id="reply{{ r.pk }}" name="reply" rows="2" maxlength="1000"></textarea></div><button class="btn btn-outline">Post reply</button></form>{% endif %}
+</div>
+{% empty %}<div class="card empty">{% include "core/_icon.html" with name="star" %}<p class="mb-0">No reviews yet. Families can review you after a completed session.</p></div>{% endfor %}
+{% endtimezone %}{% endblock %}

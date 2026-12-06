@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Mentorship · Learn from college soccer players · ConnectMyCoach{% endblock %}
+{% block description %}{{ sec.hero.subheadline|default:"Mentorship from current and former college soccer players." }}{% endblock %}
+{% block content %}
+{% with hero=sec.hero %}
+<section class="pitch-hero section-xl on-dark">
+  <div class="container hero-grid">
+    <div class="reveal">
+      {% if hero %}<p class="eyebrow">{{ hero.eyebrow }}</p>
+      <h1 class="display">{{ hero.headline }}</h1>
+      {% if hero.subheadline %}<p class="lead">{{ hero.subheadline }}</p>{% endif %}
+      <div class="row mt-3">{% for item in hero.published_items %}<a class="btn btn-lg {% if forloop.first %}btn-light{% else %}btn-glass{% endif %}" href="{{ item.link_url }}">{{ item.title }}{% if forloop.first %} {% include "core/_icon.html" with name="arrow" cls="icon-arrow" %}{% endif %}</a>{% endfor %}</div>{% endif %}
+      <div class="hero-proof">
+        <span>{% include "core/_icon.html" with name="check" %} Verified college playing history</span>
+        <span>{% include "core/_icon.html" with name="video" %} Live video or film reviews</span>
+        <span>{% include "core/_icon.html" with name="shield" %} Secure payments</span>
+      </div>
+    </div>
+    <div class="hero-stack" aria-hidden="true">
+      {% for m in mentors|slice:":3" %}<a class="mentor-chip" href="{{ m.get_absolute_url }}" tabindex="-1">
+        <span class="avatar avatar-sm">{% if m.photo %}<img src="{{ m.photo.url }}" alt="">{% else %}{{ m.initials }}{% endif %}</span>
+        <span><strong>{{ m.display_name }}</strong><span>{{ m.division_short }} {{ m.get_position_display|lower }} · {{ m.college }}</span></span></a>{% endfor %}
+    </div>
+  </div>
+</section>
+{% endwith %}
+
+{% with s=sec.values %}{% if s %}
+<section class="section-lg" id="what">
+  <div class="container">
+    <div class="reveal" style="max-width:760px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}</div>
+    <div class="value-grid cols-5 mt-3 reveal-stagger">
+      {% for item in s.published_items %}<a class="value-card" href="{{ item.link_url|default:'#' }}">
+        <span class="icon-badge">{% include "core/_icon.html" with name=item.icon %}</span>
+        <h3>{{ item.title }}</h3><p>{{ item.text }}</p><span class="more">Find mentors {% include "core/_icon.html" with name="arrow" cls="icon-arrow" %}</span></a>{% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% if mentors %}
+<section class="section-lg section-tint">
+  <div class="container">
+    <div class="row-between reveal"><div><p class="eyebrow">Featured mentors</p><h2 class="display-2 mb-0">Players who have been there.</h2></div>
+      <a class="btn btn-outline" href="{% url 'mentorship:marketplace' %}">See all {{ mentor_count }} mentor{{ mentor_count|pluralize }} {% include "core/_icon.html" with name="arrow" cls="icon-arrow" %}</a></div>
+    <div class="mentor-grid cols-3 mt-3 reveal-stagger">{% for m in mentors %}{% include "mentorship/_mentor_card.html" with tz="America/New_York" %}{% endfor %}</div>
+  </div>
+</section>
+{% endif %}
+
+{% with s=sec.how %}{% if s %}
+<section class="section-lg" id="how">
+  <div class="container">
+    <div class="reveal" style="max-width:720px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}</div>
+    <ol class="journey mt-3 reveal-stagger">{% for item in s.published_items %}<li><h3>{{ item.title }}</h3><p>{{ item.text }}</p></li>{% endfor %}</ol>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+<section class="section-lg section-dark">
+  <div class="container">
+    <div class="reveal" style="max-width:760px"><p class="eyebrow light">Services</p><h2 class="display-2">Live sessions and film reviews, priced by each mentor.</h2>
+      <p class="lead">Every mentor offers 30 and 60 minute video sessions. Many also offer reviews you don't need to schedule: send footage and get a breakdown in your dashboard.</p></div>
+    <div class="value-grid cols-3 mt-3 reveal-stagger">
+      {% for c in categories %}<div class="value-card"><span class="icon-badge">{% include "core/_icon.html" with name=c.icon %}</span><h3>{{ c.name }}</h3><p>{{ c.tagline }}</p></div>{% endfor %}
+    </div>
+  </div>
+</section>
+
+{% with s=sec.trust %}{% if s %}
+<section class="section-lg">
+  <div class="container">
+    <div class="reveal" style="max-width:720px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2></div>
+    <div class="value-grid cols-4 mt-3 reveal-stagger">{% for item in s.published_items %}<div class="value-card"><span class="icon-badge">{% include "core/_icon.html" with name=item.icon %}</span><h3>{{ item.title }}</h3><p>{{ item.text }}</p></div>{% endfor %}</div>
+    {% if s.note %}<p class="note-line">{% include "core/_icon.html" with name="shield" %} <span>{{ s.note }}</span></p>{% endif %}
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.cta %}{% if s %}
+<section class="pitch-hero section-xl on-dark cta-band">
+  <div class="container reveal">
+    <p class="eyebrow light">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}
+    <div class="row">{% for item in s.published_items %}<a class="btn btn-lg {% if forloop.first %}btn-light{% else %}btn-glass{% endif %}" href="{{ item.link_url }}">{{ item.title }}</a>{% endfor %}</div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+{% endblock %}

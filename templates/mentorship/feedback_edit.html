@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Feedback for {{ b.reference }} · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  <p class="small"><a href="{{ b.get_absolute_url }}">← Back to the booking</a></p>
+  <div class="layout-side"><div>
+    <p class="eyebrow">Feedback · {{ b.reference }}</p>
+    <h1 class="display-3">{{ b.title }} for {{ b.player.first_name }}</h1>
+    {% if fb.delivered_at %}<div class="alert alert-info">Delivered {{ fb.delivered_at|et:"M j" }}. Changes you save now are visible to the family right away.</div>{% endif %}
+    <form method="post" enctype="multipart/form-data" class="form card">{% csrf_token %}
+      {% include "core/_form.html" %}
+      {% if fb.attachment %}<p class="small muted">Current file: {{ fb.attachment_name|default:"breakdown" }}. Upload a new one to replace it.</p>{% endif %}
+      <div class="row mt-2">
+        {% if not fb.delivered_at %}<button class="btn btn-ghost" name="deliver" value="0">Save draft</button>{% endif %}
+        {% if can_deliver %}<button class="btn" name="deliver" value="1">{% if fb.delivered_at %}Save changes{% else %}Deliver to the family{% endif %}</button>{% endif %}
+      </div>
+      {% if not fb.delivered_at %}<p class="small muted mt-1 mb-0">Delivering {% if b.is_live %}also completes the session if it isn't already{% else %}completes the review{% endif %}, which starts your payout clock.</p>{% endif %}
+    </form>
+  </div>
+  <aside class="stack sticky">
+    <div class="card"><h3>Writing great feedback</h3><ul class="ticks small mb-0">
+      <li>Lead with one or two things they do well</li><li>Pick the 2–3 changes that matter most</li>
+      <li>Timestamps: one per line, like <code>12:30 Scan before receiving</code></li>
+      <li>Recommendations: one per line. The player can save each to their development plan</li></ul></div>
+    {% if b.category.disclaimer %}<p class="disclaimer">{% include "core/_icon.html" with name="shield" %}<span>{{ b.category.disclaimer }}</span></p>{% endif %}
+    {% if b.goals %}<div class="card"><h3>What they asked for</h3><p class="small pre mb-0">{{ b.goals }}</p></div>{% endif %}
+  </aside></div>
+</div>
+{% endblock %}

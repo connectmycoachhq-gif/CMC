@@ -41,6 +41,25 @@ MATRIX = {
     "issue_reported": {"owner": ["email"]},
     "coach_flagged": {"owner": ["email"]},
     "account": {"family": ["email"], "coach": ["email"], "owner": ["email"]},
+    # Mentorship marketplace
+    "m_booked": {"family": ["email"], "mentor": ["email", "sms"], "coach": ["email", "sms"]},
+    "m_payment": {"family": ["email"]},
+    "m_requested": {"family": ["email"], "mentor": ["email", "sms"], "coach": ["email", "sms"]},
+    "m_request_answered": {"family": ["email"]},
+    "m_request_expired": {"family": ["email"], "mentor": ["email"], "coach": ["email"]},
+    "m_reminder": {"family": ["email", "sms"], "mentor": ["email", "sms"], "coach": ["email", "sms"]},
+    "m_cancelled": {"family": ["email"], "mentor": ["email", "sms"], "coach": ["email", "sms"]},
+    "m_rescheduled": {"family": ["email", "sms"], "mentor": ["email", "sms"], "coach": ["email", "sms"]},
+    "m_footage": {"mentor": ["email"], "coach": ["email"]},
+    "m_review_started": {"family": ["email"]},
+    "m_completed": {"family": ["email"]},
+    "m_feedback": {"family": ["email"]},
+    "m_refund": {"family": ["email"], "mentor": ["email"], "coach": ["email"]},
+    "m_payout": {"mentor": ["email"], "coach": ["email"]},
+    "m_dispute": {"mentor": ["email"], "coach": ["email"], "owner": ["email"]},
+    "m_review": {"mentor": ["email"], "coach": ["email"]},
+    "mentor_status": {"mentor": ["email"], "coach": ["email"], "family": ["email"]},
+    "mentor_application": {"owner": ["email"]},
 }
 
 
@@ -106,6 +125,13 @@ def _sms(user, event, text):
 
 def when(dt):
     return timezone.localtime(dt).strftime("%A, %B %-d at %-I:%M %p ET")
+
+
+def when_in(dt, tz_name):
+    """A time in someone's own time zone, e.g. 'Tuesday, March 3 at 4:00 PM PT'."""
+    from core.timezones import safe_zone, short_label
+
+    return f"{dt.astimezone(safe_zone(tz_name)).strftime('%A, %B %-d at %-I:%M %p')} {short_label(tz_name)}"
 
 
 def policy_text():

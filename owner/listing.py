@@ -41,7 +41,7 @@ def listing(request, *, title, qs, columns, search=(), filters=(), date_field=No
         qs = qs.filter(cond)
     for f in filters:
         v = request.GET.get(f["name"])
-        if v:
+        if v and not f.get("virtual"):  # virtual filters are applied by the view itself
             if v in ("yes", "no") and f.get("bool"):
                 v = v == "yes"
             qs = qs.filter(**{f["lookup"]: v})

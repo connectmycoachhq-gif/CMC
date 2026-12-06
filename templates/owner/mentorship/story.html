@@ -1,0 +1,28 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Our Story and pages{% endblock %}
+{% block owner %}
+<h1>Our Story and pages</h1>
+<p class="muted">Every word on the Our Story and Mentorship pages lives here. Changes go live as soon as you save. <a href="{% url 'core:our_story' %}" target="_blank" rel="noopener">View Our Story</a> · <a href="{% url 'mentorship:landing' %}" target="_blank" rel="noopener">View Mentorship</a></p>
+
+<section class="card mt-2" id="founders"><div class="row-between"><h2 class="mb-0">Founders</h2><a class="btn" href="{% url 'owner:founder_new' %}">Add founder</a></div>
+  <p class="small muted">Use only real names, photos and histories. Cards marked “Placeholder” still hold bracketed text to replace.</p>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Order</th><th>Founder</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for f in founders %}<tr><td><div class="row" style="gap:4px">
+        <form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ f.pk }}"><button class="btn btn-ghost" name="action" value="founder-up" {% if forloop.first %}disabled{% endif %} aria-label="Move {{ f.name }} up">↑</button></form>
+        <form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ f.pk }}"><button class="btn btn-ghost" name="action" value="founder-down" {% if forloop.last %}disabled{% endif %} aria-label="Move {{ f.name }} down">↓</button></form></div></td>
+      <td><strong>{{ f.name }}</strong><div class="small muted">{{ f.role_title }}</div></td>
+      <td>{% if f.is_published %}<span class="badge badge-ok">Published</span>{% else %}<span class="badge badge-muted">Hidden</span>{% endif %} {% if f.is_placeholder %}<span class="badge badge-warn">Placeholder</span>{% endif %}</td>
+      <td><div class="row"><a class="btn btn-ghost" href="{% url 'owner:founder' f.pk %}">Edit</a><form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ f.pk }}"><button class="btn btn-ghost" name="action" value="founder-publish">{% if f.is_published %}Unpublish{% else %}Publish{% endif %}</button></form></div></td></tr>
+    {% empty %}<tr><td colspan="4" class="muted">No founders yet.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+{% for title, sections in page_groups %}
+<section class="card mt-2"><h2>{{ title }}</h2>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Order</th><th>Section</th><th>Headline</th><th>Items</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for s in sections %}<tr><td>{{ s.order }}</td><td><strong>{{ s.nav_label|default:s.key }}</strong><div class="small muted">{{ s.key }}</div></td><td>{{ s.headline|truncatechars:70 }}</td><td>{{ s.items.all|length }}</td>
+      <td>{% if s.is_published %}<span class="badge badge-ok">Shown</span>{% else %}<span class="badge badge-muted">Hidden</span>{% endif %}</td>
+      <td><div class="row"><a class="btn btn-ghost" href="{% url 'owner:story_section' s.pk %}">Edit</a><form method="post">{% csrf_token %}<input type="hidden" name="pk" value="{{ s.pk }}"><button class="btn btn-ghost" name="action" value="section-publish">{% if s.is_published %}Hide{% else %}Show{% endif %}</button></form></div></td></tr>
+    {% endfor %}</tbody></table></div>
+</section>
+{% endfor %}
+{% endblock %}

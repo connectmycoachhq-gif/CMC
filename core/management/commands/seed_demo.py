@@ -29,7 +29,7 @@ from bookings.slots import next_open
 from coaches.models import AvailabilityRule, CoachProfile, Field, PackageOffer
 from core.crypto import encrypt
 from core.geo import zip_info, zip_point
-from core.models import FAQ, ConcernReport, Founder, LegalDocument, SiteSettings
+from core.models import FAQ, ConcernReport, LegalDocument, SiteSettings
 from messaging.models import Message, Thread
 
 DEMO_PASSWORD = "demo-pass-2026"
@@ -220,6 +220,8 @@ class Command(BaseCommand):
             self.history()
             self.upcoming()
             self.extras()
+            from mentorship.demo import load as load_mentorship
+            load_mentorship(self.families, self.owner, initials_photo, self.accept_all, DEMO_PASSWORD)
         self.report()
 
     # ------------------------------------------------------------------ content
@@ -229,12 +231,12 @@ class Command(BaseCommand):
                 title=title, kind=kind, audience=audience, requires_acceptance=req, summary=summary, body=LAWYER_NOTE + body))
 
     def content(self):
-        Founder.objects.create(name="Alex Morgan-Reyes", role_title="Co-founder", order=1,
-                               soccer_background="Former college midfielder and youth club coach",
-                               bio="Placeholder founder bio. Replace this in Owner > Site content with the real founders' story: why you started ConnectMyCoach and what you want families to get from it.")
-        Founder.objects.create(name="Jordan Ellis", role_title="Co-founder", order=2,
-                               soccer_background="DMV soccer parent of three",
-                               bio="Placeholder founder bio. Explain the problem you saw as a soccer family in Northern Virginia and how the platform keeps players safe.")
+        # Mentorship categories, the Our Story and Mentorship page copy, placeholder founder cards and the
+        # Mentor Agreement. Founders stay as clearly marked placeholders until the real details are entered.
+        from django.apps import apps
+
+        from mentorship.content import ensure_default_content
+        ensure_default_content(apps.get_model)
         for i, (aud, q, a) in enumerate(FAQS):
             FAQ.objects.create(audience=aud, question=q, answer=a, order=i)
 
@@ -470,6 +472,8 @@ class Command(BaseCommand):
         w("  Parent:            parent@example.com")
         w("  Coach (approved):  maya.okafor@example.com")
         w("  Coach (applying):  coach@example.com")
+        w("  Mentor:            kayla.brooks@example.com")
+        w("  Mentor (applying): mentor.applicant@example.com")
         w("  Owner:             owner@example.com")
         w(f"\nOwner two-step code: add this key to an authenticator app: {OWNER_TOTP_SECRET}")
         w(f"(the code right now is {code}; it changes every 30 seconds)")

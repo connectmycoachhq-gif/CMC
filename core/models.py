@@ -337,6 +337,8 @@ class ConcernReport(models.Model):
     about_coach = models.ForeignKey("coaches.CoachProfile", null=True, blank=True, on_delete=models.SET_NULL, related_name="reports")
     booking = models.ForeignKey("bookings.Booking", null=True, blank=True, on_delete=models.SET_NULL, related_name="reports")
     thread = models.ForeignKey("messaging.Thread", null=True, blank=True, on_delete=models.SET_NULL, related_name="reports")
+    about_mentor = models.ForeignKey("mentorship.MentorProfile", null=True, blank=True, on_delete=models.SET_NULL, related_name="reports")
+    mentorship_booking = models.ForeignKey("mentorship.MentorshipBooking", null=True, blank=True, on_delete=models.SET_NULL, related_name="reports")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
     owner_note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

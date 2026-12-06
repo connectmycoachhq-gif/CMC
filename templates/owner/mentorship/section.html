@@ -1,0 +1,22 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Edit {{ s.nav_label|default:s.key }}{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:story' %}">← Our Story and pages</a></p>
+<h1>{{ s.get_page_display }}: {{ s.nav_label|default:s.key }}</h1>
+<p class="muted">Body text: leave a blank line between paragraphs. <a href="{{ public_url }}#{{ s.key }}" target="_blank" rel="noopener">See it live</a></p>
+<form method="post" enctype="multipart/form-data" class="form">{% csrf_token %}
+  <section class="card" style="max-width:860px">{% include "core/_form.html" %}</section>
+  <section class="card mt-2" style="max-width:860px"><h2>Items</h2><p class="small muted">Cards, list entries or buttons shown in this section. For buttons, put the destination in “Link”.</p>
+    {{ items.management_form }}
+    {% if items.non_form_errors %}<div class="alert alert-error">{{ items.non_form_errors|join:" " }}</div>{% endif %}
+    {% for f in items %}<fieldset class="panel mb-2"><legend class="small muted">{% if f.instance.pk %}Item {{ forloop.counter }}{% else %}New item{% endif %}</legend>
+      {% for h in f.hidden_fields %}{{ h }}{% endfor %}
+      <div class="form-row">{% include "core/_field.html" with field=f.title %}{% include "core/_field.html" with field=f.icon %}</div>
+      {% include "core/_field.html" with field=f.text %}
+      <div class="form-row">{% include "core/_field.html" with field=f.link_url %}{% include "core/_field.html" with field=f.order %}</div>
+      <div class="row">{% include "core/_field.html" with field=f.is_published %}{% if f.instance.pk %}{% include "core/_field.html" with field=f.DELETE %}{% endif %}</div>
+    </fieldset>{% endfor %}
+  </section>
+  <button class="btn btn-lg mt-2">Save section</button>
+</form>
+{% endblock %}

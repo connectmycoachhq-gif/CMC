@@ -1,0 +1,20 @@
+{% extends "mentorship/mentor/base.html" %}{% load tz %}
+{% block mtitle %}Submissions{% endblock %}
+{% block heading %}Film submissions{% endblock %}
+{% block mentor %}
+{% timezone tz %}
+<section class="card"><h2>Review queue</h2>
+  {% for b in queue %}<div class="session-row"><span class="icon-badge">{% include "core/_icon.html" with name="film" %}</span>
+    <div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">{{ b.reference }} · {{ b.player.first_name }}, {{ b.player.age_group }} · {% if b.due_at %}due {{ b.due_at|date:"D M j, g:i A" }} {{ tz_label }}{% else %}waiting for the family to submit{% endif %}</div></div>
+    <span class="badge badge-{{ b.status_tone }}">{% if b.status == "confirmed" %}Waiting for footage{% else %}{{ b.get_status_display }}{% endif %}</span>
+    <a class="btn {% if b.status == 'submitted' %}{% else %}btn-ghost{% endif %}" href="{{ b.get_absolute_url }}#footage">Open</a></div>
+  {% empty %}<div class="empty">{% include "core/_icon.html" with name="film" %}<p class="mb-0">No film reviews in progress. Add a film review package in Services to offer one.</p></div>{% endfor %}
+</section>
+<section class="card mt-2"><h2>Recent footage</h2>
+  {% if recent %}<div class="table-wrap"><table class="table"><thead><tr><th>Video</th><th>Type</th><th>Player</th><th>Booking</th><th>Received</th><th></th></tr></thead><tbody>
+    {% for s in recent %}<tr><td><strong>{{ s.title }}</strong>{% if s.notes %}<div class="small muted">{{ s.notes|truncatechars:90 }}</div>{% endif %}</td><td>{{ s.get_kind_display }}</td><td>{{ s.booking.player.first_name }}</td><td><a href="{{ s.booking.get_absolute_url }}">{{ s.booking.reference }}</a></td><td>{{ s.created_at|date:"M j" }}</td>
+      <td>{% if s.file %}<a href="{% url 'mentorship:submission_file' s.pk %}" target="_blank" rel="noopener">Watch</a>{% else %}<a href="{{ s.link_url }}" target="_blank" rel="noopener noreferrer">Open link</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="muted mb-0">Footage families send you appears here. It's private: only you and our safety team can open it.</p>{% endif %}
+</section>
+{% endtimezone %}
+{% endblock %}

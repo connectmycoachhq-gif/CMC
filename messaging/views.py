@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.db.models import Q
 from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,21 +15,23 @@ from .models import Message, Thread
 
 
 def _threads_for(user):
+    """A family sees its own threads; a coach or mentor sees the threads addressed to them (both, if they are both)."""
     if user.is_family:
         return Thread.objects.filter(family=user.family)
-    if user.is_coach:
-        return Thread.objects.filter(coach=user.coach)
+    if user.is_coach or user.is_mentor:
+        return Thread.objects.filter(Q(coach__user=user) | Q(mentor__user=user))
     return Thread.objects.none()
 
 
 @login_required
 def inbox(request):
-    threads = _threads_for(request.user).select_related("family__user", "coach__user").order_by("-last_message_at")
+    threads = _threads_for(request.user).select_related("family__user", "coach__user", "mentor__user").order_by("-last_message_at")
     rows = []
     for t in threads:
         last = t.messages.last()
         unread = t.messages.filter(read_at__isnull=True).exclude(sender=request.user).count()
-        rows.append({"t": t, "last": last, "unread": unread})
+        preview = (last.body if t.has_confirmed_booking else mask(last.body)[0]) if last else ""
+        rows.append({"t": t, "last": last, "preview": preview, "unread": unread})
     return render(request, "messaging/inbox.html", {"rows": rows})
 
 
@@ -42,7 +45,7 @@ def thread(request, pk):
     for m in t.messages.select_related("sender"):
         body = m.body if unlocked else mask(m.body)[0]
         msgs.append({"m": m, "body": body, "mine": m.sender_id == request.user.pk})
-    other = t.coach if request.user.is_family else t.family.user
+    other = t.counterpart if request.user.is_family else t.family.user
     return render(request, "messaging/thread.html", {"t": t, "msgs": msgs, "unlocked": unlocked, "reminder": REMINDER, "other": other})
 
 
@@ -53,6 +56,18 @@ def start(request, slug):
     if not coach.is_public:
         raise Http404
     t, _ = Thread.objects.get_or_create(family=request.user.family, coach=coach)
+    return redirect(t.get_absolute_url())
+
+
+@role_required("family")
+def start_mentor(request, slug):
+    """"Ask a Question" on a mentor profile: a conversation before booking, with contact details masked."""
+    from mentorship.models import MentorProfile
+
+    mentor = get_object_or_404(MentorProfile, slug=slug)
+    if not mentor.is_public:
+        raise Http404
+    t, _ = Thread.objects.get_or_create(family=request.user.family, mentor=mentor)
     return redirect(t.get_absolute_url())
 
 
@@ -73,7 +88,7 @@ def post(request, pk):
     t.save(update_fields=["last_message_at"])
     if was_masked and not unlocked:
         messages.warning(request, "We hid contact details or payment links in your message. " + REMINDER)
-    recipient = t.coach.user if request.user.is_family else t.family.user
+    recipient = t.counterpart_user if request.user.is_family else t.family.user
     preview = (body if unlocked else masked)[:300]
     notify(recipient, "new_message", f"New message from {request.user.public_name}",
            f"{request.user.public_name} wrote:\n\n“{preview}”\n\nReply on ConnectMyCoach: {url(t.get_absolute_url())}")

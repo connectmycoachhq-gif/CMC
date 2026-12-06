@@ -6,9 +6,12 @@
 <div class="grid grid-2">
   <section class="card"><dl class="kv"><dt>From</dt><dd>{{ r.name }} &lt;{{ r.email }}&gt;{% if r.reporter %} · {{ r.reporter.get_role_display }}{% endif %}</dd><dt>Filed</dt><dd>{{ r.created_at|et }}</dd>
     {% if r.about_coach %}<dt>Coach</dt><dd><a href="{% url 'owner:coach' r.about_coach.pk %}">{{ r.about_coach.user.get_full_name }}</a></dd>{% endif %}
+    {% if r.about_mentor %}<dt>Mentor</dt><dd><a href="{% url 'owner:mentor' r.about_mentor.pk %}">{{ r.about_mentor.display_name }}</a></dd>{% endif %}
+    {% if r.mentorship_booking %}<dt>Mentorship booking</dt><dd><a href="{% url 'owner:mentorship_booking' r.mentorship_booking.reference %}">{{ r.mentorship_booking.reference }}</a></dd>{% endif %}
     {% if r.booking %}<dt>Booking</dt><dd><a href="{% url 'owner:booking' r.booking.pk %}">#{{ r.booking.pk }}</a></dd>{% endif %}
     {% if r.thread %}<dt>Conversation</dt><dd><a href="{% url 'owner:thread' r.thread.pk %}">Open thread</a></dd>{% endif %}</dl>
     <h3 class="mt-2">What they said</h3><p class="pre">{{ r.description }}</p>
+    {% if r.about_mentor and r.about_mentor.status == "approved" %}<p class="small">To suspend this mentor (active bookings are refunded), open the <a href="{% url 'owner:mentor' r.about_mentor.pk %}">mentor record</a>.</p>{% endif %}
     {% if r.about_coach and r.about_coach.status == "approved" %}<p class="small">To suspend this coach in one click, open the <a href="{% url 'owner:coach' r.about_coach.pk %}">coach record</a>.</p>{% endif %}</section>
   <section class="card"><h2>Status</h2><form method="post" class="form">{% csrf_token %}<div class="field"><label for="st">Status</label><select id="st" name="status">{% for v, l in statuses %}<option value="{{ v }}" {% if r.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label for="on">Internal notes</label><textarea id="on" name="owner_note" rows="5">{{ r.owner_note }}</textarea></div><button class="btn">Save</button></form></section>

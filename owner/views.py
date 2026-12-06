@@ -198,7 +198,7 @@ def family(request, pk):
         "fam": fam, "u": user, "form": form, "players": fam.players.all(), "bookings": bookings[:50],
         "payments": PaymentTransaction.objects.filter(Q(family=fam) | Q(booking__family=fam) | Q(package__family=fam)).distinct()[:50],
         "packs": fam.packages.select_related("coach__user"), "reviews": fam.reviews.select_related("coach__user"),
-        "threads": fam.threads.select_related("coach__user"), "activity": user.activity.select_related("actor")[:50],
+        "threads": fam.threads.select_related("coach__user", "mentor__user"), "activity": user.activity.select_related("actor")[:50],
         "acceptances": user.legal_acceptances.all()[:20], "reports": ConcernReport.objects.filter(reporter=user),
     })
 
@@ -531,27 +531,27 @@ def reviews(request):
 
 @owner_required
 def threads(request):
-    qs = Thread.objects.select_related("family__user", "coach__user").annotate(n=Count("messages")).order_by("-last_message_at")
+    qs = Thread.objects.select_related("family__user", "coach__user", "mentor__user").annotate(n=Count("messages")).order_by("-last_message_at")
     return listing(
-        request, title="Messages", qs=qs, csv_name="threads", search=["family__user__last_name", "family__user__email", "coach__user__last_name", "messages__body"],
+        request, title="Messages", qs=qs, csv_name="threads", search=["family__user__last_name", "family__user__email", "coach__user__last_name", "mentor__user__last_name", "messages__body"],
         intro="Read-only access to every conversation, for safety and disputes. Owners can read any thread (stated in the Terms).",
         filters=[{"name": "flagged", "label": "Contact info shared", "lookup": "messages__contained_contact_info", "bool": True, "choices": [("yes", "Yes")]}],
         row_link=lambda t: reverse("owner:thread", args=[t.pk]),
-        columns=[Col("Family", lambda t: t.family.user.get_full_name()), Col("Coach", lambda t: t.coach.user.get_full_name()), Col("Messages", "n"),
+        columns=[Col("Family", lambda t: t.family.user.get_full_name()), Col("Coach or mentor", lambda t: t.counterpart.user.get_full_name() + (" (mentor)" if t.is_mentorship else "")), Col("Messages", "n"),
                  Col("Last message", lambda t: timezone.localtime(t.last_message_at).strftime("%Y-%m-%d %H:%M") if t.last_message_at else "")],
     )
 
 
 @owner_required
 def thread(request, pk):
-    t = get_object_or_404(Thread.objects.select_related("family__user", "coach__user"), pk=pk)
+    t = get_object_or_404(Thread.objects.select_related("family__user", "coach__user", "mentor__user"), pk=pk)
     audit(request, "Read message thread", t)
     return render(request, "owner/thread.html", {"t": t, "msgs": [{"m": m, "masked": mask(m.body)[1]} for m in t.messages.select_related("sender")]})
 
 
 @owner_required
 def reports(request):
-    qs = ConcernReport.objects.select_related("about_coach__user", "booking").order_by("-created_at")
+    qs = ConcernReport.objects.select_related("about_coach__user", "about_mentor__user", "booking").order_by("-created_at")
     return listing(
         request, title="Safety and support reports", qs=qs, csv_name="reports", search=["name", "email", "description"],
         filters=[{"name": "status", "label": "Status", "lookup": "status", "choices": ConcernReport.Status.choices},
@@ -559,7 +559,7 @@ def reports(request):
         date_field="created_at", row_link=lambda r: reverse("owner:report", args=[r.pk]),
         columns=[Col("Filed (ET)", lambda r: timezone.localtime(r.created_at).strftime("%Y-%m-%d %H:%M")),
                  Col("Category", lambda r: _badge(r.get_category_display(), "bad" if r.is_urgent else "muted")),
-                 Col("From", "name"), Col("About coach", lambda r: r.about_coach.user.get_full_name() if r.about_coach else ""),
+                 Col("From", "name"), Col("About", lambda r: r.about_coach.user.get_full_name() if r.about_coach else (f"Mentor {r.about_mentor.display_name}" if r.about_mentor else "")),
                  Col("Booking", lambda r: f"#{r.booking_id}" if r.booking_id else ""), Col("Status", "get_status_display"),
                  Col("Summary", lambda r: r.description[:80])],
     )
@@ -587,7 +587,7 @@ SettingsForm = modelform_factory(SiteSettings, fields=[
     "default_min_notice_hours", "default_buffer_minutes", "auto_complete_hours", "issue_window_hours", "review_window_days",
     "coach_cancel_flag_count", "package_sizes", "package_default_expiry_days", "package_max_discount_pct", "service_area_prefixes"],
     widgets={"service_area_prefixes": forms.Textarea(attrs={"rows": 2}), "fee_mode": forms.RadioSelect})
-FounderForm = modelform_factory(Founder, fields=["name", "role_title", "photo", "bio", "soccer_background", "order"], widgets={"bio": forms.Textarea(attrs={"rows": 3})})
+from .mentorship import FounderForm  # noqa: E402  (one founder form, with every field)
 FAQForm = modelform_factory(FAQ, fields=["question", "answer", "audience", "order"], widgets={"answer": forms.Textarea(attrs={"rows": 3})})
 LegalForm = modelform_factory(LegalDocument, fields=["title", "summary", "body", "requires_acceptance", "audience"], widgets={"body": forms.Textarea(attrs={"rows": 18})})
 

@@ -1,0 +1,89 @@
+{% extends "base.html" %}{% load tz %}
+{% block title %}My Mentorship · ConnectMyCoach{% endblock %}
+{% block content %}
+{% timezone tz %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  <div class="row-between mb-2"><div><p class="eyebrow mb-1">Mentorship</p><h1 class="display-3 mb-0">My Mentorship</h1></div>
+    <div class="row"><a class="btn" href="{% url 'mentorship:marketplace' %}">Find a mentor</a></div></div>
+
+  <nav class="tabs" aria-label="My Mentorship sections">
+    <a href="?tab=sessions" class="{% if tab == 'sessions' %}is-active{% endif %}" {% if tab == 'sessions' %}aria-current="page"{% endif %}>Upcoming{% if active_count %} ({{ active_count }}){% endif %}</a>
+    <a href="?tab=past" class="{% if tab == 'past' %}is-active{% endif %}" {% if tab == 'past' %}aria-current="page"{% endif %}>Past</a>
+    <a href="?tab=mentors" class="{% if tab == 'mentors' %}is-active{% endif %}" {% if tab == 'mentors' %}aria-current="page"{% endif %}>My Mentors</a>
+    <a href="?tab=submissions" class="{% if tab == 'submissions' %}is-active{% endif %}" {% if tab == 'submissions' %}aria-current="page"{% endif %}>My Submissions</a>
+    <a href="?tab=development" class="{% if tab == 'development' %}is-active{% endif %}" {% if tab == 'development' %}aria-current="page"{% endif %}>My Development</a>
+  </nav>
+
+  {% if to_review and tab != "past" %}<div class="alert alert-info">You have {{ to_review|length }} completed session{{ to_review|length|pluralize }} to review. <a href="{{ to_review.0.get_absolute_url }}#review">Leave a review</a></div>{% endif %}
+
+  {% if tab == "sessions" %}
+    <section class="card"><div class="row-between"><h2 class="mb-0">Live sessions</h2>{% include "mentorship/_tz_switch.html" %}</div>
+      {% for b in upcoming %}<div class="session-row">
+        <div class="date-tile"><small>{{ b.start|date:"M" }}</small><b>{{ b.start|date:"j" }}</b><small>{{ b.start|date:"D" }}</small></div>
+        <div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">{{ b.start|date:"g:i A" }} {{ tz_label }} · with {{ b.mentor.display_name }} · for {{ b.player.first_name }}</div></div>
+        <span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span>
+        {% if b.meeting_is_open and b.meeting_url %}<a class="btn" href="{{ b.get_absolute_url }}">Join</a>{% else %}<a class="btn btn-ghost" href="{{ b.get_absolute_url }}">Open</a>{% endif %}
+      </div>{% empty %}<div class="empty">{% include "core/_icon.html" with name="video" %}<p class="mb-1"><strong>No live sessions booked.</strong></p><p class="mb-0"><a href="{% url 'mentorship:marketplace' %}?format=live">Find a mentor for a 1:1 video call</a></p></div>{% endfor %}
+    </section>
+    <section class="card mt-2"><h2>Film and video reviews</h2>
+      {% for b in in_progress %}<div class="session-row">
+        <span class="icon-badge">{% include "core/_icon.html" with name="film" %}</span>
+        <div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">with {{ b.mentor.display_name }} · {% if b.due_at %}due {{ b.due_at|date:"D M j" }}{% else %}{{ b.turnaround_days }}-day turnaround once you submit{% endif %}</div></div>
+        <span class="badge badge-{{ b.status_tone }}">{% if b.status == "confirmed" %}Send your footage{% else %}{{ b.get_status_display }}{% endif %}</span>
+        <a class="btn btn-ghost" href="{{ b.get_absolute_url }}">Open</a>
+      </div>{% empty %}<p class="muted mb-0">No reviews in progress. <a href="{% url 'mentorship:marketplace' %}?format=async">Get your game film reviewed</a>.</p>{% endfor %}
+    </section>
+    {% if other %}<details class="panel mt-2"><summary>Cancelled, declined and expired ({{ other|length }})</summary><ul class="list">{% for b in other %}<li class="row-between"><span><a href="{{ b.get_absolute_url }}">{{ b.title }}</a> <span class="small muted">· {{ b.mentor.display_name }} · {{ b.created_at|date:"M j" }}</span></span><span class="badge badge-muted">{{ b.get_status_display }}</span></li>{% endfor %}</ul></details>{% endif %}
+
+  {% elif tab == "past" %}
+    <section class="card">{% for b in past %}<div class="session-row">
+        {% if b.start %}<div class="date-tile"><small>{{ b.start|date:"M" }}</small><b>{{ b.start|date:"j" }}</b><small>{{ b.start|date:"Y" }}</small></div>{% else %}<span class="icon-badge">{% include "core/_icon.html" with name="film" %}</span>{% endif %}
+        <div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">with {{ b.mentor.display_name }} · for {{ b.player.first_name }}{% if b.completed_at %} · completed {{ b.completed_at|date:"M j" }}{% endif %}</div></div>
+        {% if b in to_review %}<a class="btn" href="{{ b.get_absolute_url }}#review">Leave a review</a>{% endif %}
+        <a class="btn btn-ghost" href="{{ b.get_absolute_url }}#feedback">Feedback</a>
+      </div>{% empty %}<div class="empty"><p class="mb-0">Completed sessions and reviews show up here, with your mentor's feedback.</p></div>{% endfor %}</section>
+
+  {% elif tab == "mentors" %}
+    {% if my_mentors %}<div class="grid grid-2">{% for mm in my_mentors %}<div class="card row" style="align-items:center">
+      <div class="portrait" style="width:64px;height:64px;border-radius:16px;border-width:0;font-size:1.2rem;box-shadow:none">{% if mm.photo %}<img src="{{ mm.photo.url }}" alt="">{% else %}{{ mm.initials }}{% endif %}</div>
+      <div class="grow"><strong><a href="{{ mm.get_absolute_url }}">{{ mm.display_name }}</a></strong><div class="small muted">{{ mm.college }} · {{ mm.get_position_display }}</div>
+        <div class="small">{% if mm.booked %}<span class="badge badge-ok">Worked together</span>{% endif %} {% if mm.is_favorite %}<span class="badge badge-muted">Saved</span>{% endif %}</div></div>
+      <div class="stack" style="gap:6px">{% if mm.is_public %}<a class="btn" href="{{ mm.get_absolute_url }}#packages">Book</a>{% endif %}<a class="btn btn-ghost" href="{% url 'messaging:start_mentor' mm.slug %}">Message</a></div>
+    </div>{% endfor %}</div>
+    {% else %}<div class="card empty">{% include "core/_icon.html" with name="heart" %}<p class="mb-1"><strong>No mentors yet.</strong></p><p class="mb-0">Tap the heart on any mentor to save them here.</p></div>{% endif %}
+
+  {% elif tab == "submissions" %}
+    <section class="card"><h2>Footage you've sent</h2>
+      {% if submissions %}<div class="table-wrap"><table class="table"><thead><tr><th>Video</th><th>Type</th><th>Mentor</th><th>Booking</th><th>Sent</th><th></th></tr></thead><tbody>
+        {% for s in submissions %}<tr><td><strong>{{ s.title }}</strong></td><td>{{ s.get_kind_display }}</td><td>{{ s.booking.mentor.display_name }}</td><td><a href="{{ s.booking.get_absolute_url }}#footage">{{ s.booking.reference }}</a></td><td>{{ s.created_at|date:"M j, Y" }}</td>
+          <td>{% if s.file %}<a href="{% url 'mentorship:submission_file' s.pk %}" target="_blank" rel="noopener">Watch</a>{% else %}<a href="{{ s.link_url }}" target="_blank" rel="noopener noreferrer">Open link</a>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% else %}<p class="muted mb-0">Videos you upload for a review appear here. They're private to you, your mentor and our safety team.</p>{% endif %}
+    </section>
+    {% if questions %}<section class="card mt-2"><h2>Questions you've asked</h2><ul class="list">{% for b in questions %}<li><a href="{{ b.get_absolute_url }}">{{ b.title }}</a> <span class="small muted">· {{ b.mentor.display_name }} · {{ b.created_at|date:"M j" }}</span><p class="small pre mb-0">{{ b.questions|truncatechars:240 }}</p></li>{% endfor %}</ul></section>{% endif %}
+
+  {% elif tab == "development" %}
+    <div class="grid grid-2">
+      <section class="card"><h2>Goals</h2>
+        {% for g in goals %}<div class="session-row"><div class="grow"><strong{% if g.status == "achieved" %} style="text-decoration:line-through;color:var(--muted)"{% endif %}>{{ g.title }}</strong>
+            <div class="small muted">{% if g.player %}{{ g.player.first_name }}{% else %}Whole family{% endif %}{% if g.target_date %} · by {{ g.target_date|date:"M j, Y" }}{% endif %}</div>{% if g.detail %}<div class="small">{{ g.detail }}</div>{% endif %}</div>
+          <form method="post" action="{% url 'mentorship:development_item' 'goal-toggle' g.pk %}" class="mb-0">{% csrf_token %}<button class="btn btn-ghost">{% if g.status == "achieved" %}Reopen{% else %}Achieved{% endif %}</button></form>
+          <form method="post" action="{% url 'mentorship:development_item' 'goal-delete' g.pk %}" class="mb-0">{% csrf_token %}<button class="btn btn-ghost" data-confirm="Delete this goal?" aria-label="Delete goal {{ g.title }}">✕</button></form></div>
+        {% empty %}<p class="muted">Set a goal for the season, like “Make the varsity starting lineup” or “Improve my weak foot”.</p>{% endfor %}
+        <details class="panel mt-2" {% if not goals %}open{% endif %}><summary>Add a goal</summary>
+          <form method="post" action="{% url 'mentorship:development' 'goal' %}" class="form">{% csrf_token %}{% with form=goal_form %}{% include "core/_form.html" %}{% endwith %}<button class="btn btn-outline">Add goal</button></form></details>
+      </section>
+      <section class="card"><h2>Action items</h2>
+        {% for a in actions %}<div class="session-row">
+          <form method="post" action="{% url 'mentorship:development_item' 'action-toggle' a.pk %}" class="mb-0">{% csrf_token %}<button class="fav-btn" style="box-shadow:none;border:2px solid {% if a.done_at %}var(--brand);background:var(--brand);color:#fff{% else %}#b9c4be{% endif %}" aria-label="{% if a.done_at %}Mark not done{% else %}Mark done{% endif %}: {{ a.text }}">{% if a.done_at %}{% include "core/_icon.html" with name="check" %}{% endif %}</button></form>
+          <div class="grow"><span{% if a.done_at %} style="text-decoration:line-through;color:var(--muted)"{% endif %}>{{ a.text }}</span>{% if a.from_mentor and a.booking %}<div class="small muted">From {{ a.booking.mentor.display_name }}'s feedback</div>{% endif %}</div>
+          <form method="post" action="{% url 'mentorship:development_item' 'action-delete' a.pk %}" class="mb-0">{% csrf_token %}<button class="btn btn-ghost" aria-label="Delete: {{ a.text }}">✕</button></form></div>
+        {% empty %}<p class="muted">Save recommendations from your mentor's feedback, or add your own.</p>{% endfor %}
+        <form method="post" action="{% url 'mentorship:development' 'action' %}" class="form mt-2 row" style="align-items:flex-end">{% csrf_token %}<div class="field grow mb-0"><label for="id_text">New action item</label><input id="id_text" type="text" name="text" maxlength="300" required placeholder="e.g. 200 weak-foot passes against a wall, 3x a week"></div><button class="btn btn-outline">Add</button></form>
+      </section>
+    </div>
+  {% endif %}
+</div>
+{% endtimezone %}
+{% endblock %}

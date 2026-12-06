@@ -90,7 +90,9 @@ def sync_calendars():
 def run_all(now=None):
     now = now or timezone.now()
     site = SiteSettings.get()
-    return {
+    from mentorship import jobs as mentorship_jobs
+
+    results = {
         "requests_expired": expire_requests(now),
         "reminders_sent": send_reminders(now),
         "auto_completed": auto_complete(now, site),
@@ -98,3 +100,5 @@ def run_all(now=None):
         "background_check_warnings": background_check_expiry(now),
         "calendars_synced": sync_calendars(),
     }
+    results.update(mentorship_jobs.run_all(now, site))
+    return results

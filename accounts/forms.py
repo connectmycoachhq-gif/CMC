@@ -28,6 +28,8 @@ class SignupForm(forms.Form):
 
     def clean_zip_code(self):
         z = self.cleaned_data.get("zip_code", "").strip()
+        if self.data.get("role") == "family" and self.data.get("purpose") == "mentorship":
+            return z  # online mentorship is open to families anywhere; ZIP is optional
         if self.data.get("role") == "family":
             if not z:
                 raise forms.ValidationError("Please enter your ZIP code so we can show coaches near you.")

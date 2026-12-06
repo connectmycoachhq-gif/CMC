@@ -1,0 +1,22 @@
+{% extends "mentorship/mentor/base.html" %}{% load tz %}
+{% block mtitle %}Bookings{% endblock %}
+{% block heading %}Bookings{% endblock %}
+{% block mentor %}
+{% timezone tz %}
+<div class="pills mb-2" role="group" aria-label="Filter by status">
+  <a class="pill {% if not status %}is-active{% endif %}" href="?">All</a>
+  <a class="pill {% if status == 'active' %}is-active{% endif %}" href="?status=active">Active</a>
+  {% for v, l in statuses %}{% if v != "pending_payment" and v != "payment_failed" %}<a class="pill {% if status == v %}is-active{% endif %}" href="?status={{ v }}">{{ l }}</a>{% endif %}{% endfor %}
+</div>
+<div class="card">{% if bookings %}<div class="table-wrap"><table class="table">
+  <thead><tr><th>Booking</th><th>Player</th><th>When</th><th>Status</th><th class="right">Price</th><th class="right">You earn</th></tr></thead>
+  <tbody>{% for b in bookings %}<tr>
+    <td><a href="{{ b.get_absolute_url }}"><strong>{{ b.title }}</strong></a><div class="small muted">{{ b.reference }}</div></td>
+    <td>{{ b.player.first_name }}<div class="small muted">{{ b.player.age_group }}</div></td>
+    <td>{% if b.start %}{{ b.start|date:"M j, g:i A" }}{% elif b.due_at %}Due {{ b.due_at|date:"M j" }}{% else %}<span class="muted">Waiting for footage</span>{% endif %}</td>
+    <td><span class="badge badge-{{ b.status_tone }}">{% if b.has_open_dispute %}Problem reported{% else %}{{ b.get_status_display }}{% endif %}</span></td>
+    <td class="right">{{ b.price_cents|money }}</td><td class="right">{{ b.mentor_net_cents|money }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<div class="empty"><p class="mb-0">No bookings{% if status %} with this status{% endif %} yet.</p></div>{% endif %}</div>
+<p class="small muted mt-1">Times in {{ tz_label }}.</p>
+{% endtimezone %}
+{% endblock %}

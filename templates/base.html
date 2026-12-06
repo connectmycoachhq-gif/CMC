@@ -11,6 +11,7 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+{% include "core/_icons.html" %}
 <a class="skip-link" href="#main">Skip to content</a>
 {% if viewing_as %}
 <div class="viewas-bar" role="status">
@@ -28,9 +29,10 @@
     </a>
     <nav class="nav" aria-label="Main">
       <a href="{% url 'coaches:search' %}" class="{% active '/coaches' %}">Find a coach</a>
+      <a href="{% url 'mentorship:landing' %}" class="{% active '/mentorship' %}">Mentorship</a>
       <a href="{% url 'core:how_it_works' %}" class="{% active '/how-it-works' %}">How it works</a>
+      <a href="{% url 'core:our_story' %}" class="{% active '/our-story' %}">Our story</a>
       <a href="{% url 'core:become_coach' %}" class="{% active '/become-a-coach' %}">Become a coach</a>
-      <a href="{% url 'core:about' %}" class="{% active '/about' %}">About</a>
       {% if user.is_authenticated %}
         <a class="btn" href="{% url 'core:dashboard' %}">My account{% if unread_messages %}<span class="badge-dot" aria-label="{{ unread_messages }} unread messages">{{ unread_messages }}</span>{% endif %}</a>
       {% else %}
@@ -41,9 +43,11 @@
       <summary aria-label="Menu">Menu</summary>
       <div class="menu-panel">
         <a href="{% url 'coaches:search' %}">Find a coach</a>
+        <a href="{% url 'mentorship:landing' %}">Mentorship</a>
         <a href="{% url 'core:how_it_works' %}">How it works</a>
+        <a href="{% url 'core:our_story' %}">Our story</a>
         <a href="{% url 'core:become_coach' %}">Become a coach</a>
-        <a href="{% url 'core:about' %}">About</a>
+        <a href="{% url 'mentorship:apply' %}">Become a mentor</a>
         {% if user.is_authenticated %}<a href="{% url 'core:dashboard' %}"><strong>My account</strong>{% if unread_messages %}<span class="badge-dot">{{ unread_messages }}</span>{% endif %}</a>
         {% else %}<a href="{% url 'accounts:login' %}"><strong>Log in</strong></a><a href="{% url 'accounts:signup' %}">Sign up</a>{% endif %}
       </div>
@@ -68,13 +72,16 @@
       </div>
       <div><h4>Families</h4><ul>
         <li><a href="{% url 'coaches:search' %}">Find a coach</a></li>
+        <li><a href="{% url 'mentorship:marketplace' %}">Find a mentor</a></li>
         <li><a href="{% url 'core:how_it_works' %}">How it works</a></li>
         <li><a href="{% url 'core:faq' %}">FAQ</a></li></ul></div>
-      <div><h4>Coaches</h4><ul>
+      <div><h4>Coaches and mentors</h4><ul>
         <li><a href="{% url 'core:become_coach' %}">Become a coach</a></li>
-        <li><a href="{% url 'core:legal' 'coach-agreement' %}">Coach agreement</a></li></ul></div>
+        <li><a href="{% url 'mentorship:apply' %}">Become a mentor</a></li>
+        <li><a href="{% url 'core:legal' 'coach-agreement' %}">Coach agreement</a></li>
+        <li><a href="{% url 'core:legal' 'mentor-agreement' %}">Mentor agreement</a></li></ul></div>
       <div><h4>ConnectMyCoach</h4><ul>
-        <li><a href="{% url 'core:about' %}">About</a></li>
+        <li><a href="{% url 'core:our_story' %}">Our story</a></li>
         <li><a href="{% url 'core:report' %}">Contact and report a concern</a></li>
         <li><a href="{% url 'core:legal' 'terms' %}">Terms</a></li>
         <li><a href="{% url 'core:legal' 'privacy' %}">Privacy</a></li>

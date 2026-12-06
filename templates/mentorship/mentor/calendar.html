@@ -1,0 +1,42 @@
+{% extends "mentorship/mentor/base.html" %}{% load tz %}
+{% block mtitle %}Calendar and availability{% endblock %}
+{% block heading %}Calendar{% endblock %}
+{% block mentor %}
+{% timezone tz %}
+<p class="muted">Everything here is in your time zone, <strong>{{ tz_label }}</strong>. Players see your open times converted to theirs. {% if user.is_coach %}Your coaching sessions also block these times, and the other way round.{% endif %}</p>
+<div class="grid grid-2">
+  <section class="card"><h2>Weekly hours</h2>
+    <ul class="list">{% for label, rules in by_day %}<li class="row-between"><strong style="min-width:110px">{{ label }}</strong>
+      <span class="grow">{% for r in rules %}<span class="row" style="display:inline-flex;gap:4px;margin:2px 8px 2px 0"><span class="pill">{{ r.start_time|time:"g:i A" }}–{{ r.end_time|time:"g:i A" }}</span>
+        <form method="post" class="mb-0" style="display:inline">{% csrf_token %}<input type="hidden" name="form" value="delete-rule"><input type="hidden" name="pk" value="{{ r.pk }}"><button class="link-btn small" aria-label="Remove {{ label }} {{ r.start_time|time:'g:i A' }}">Remove</button></form></span>{% empty %}<span class="muted small">Unavailable</span>{% endfor %}</span></li>{% endfor %}</ul>
+    <form method="post" class="form mt-2" novalidate>{% csrf_token %}<input type="hidden" name="form" value="rule">
+      {% if rule_form.non_field_errors %}<div class="alert alert-error">{{ rule_form.non_field_errors|join:" " }}</div>{% endif %}
+      <div class="form-row">{% include "core/_field.html" with field=rule_form.weekday %}{% include "core/_field.html" with field=rule_form.start_time %}{% include "core/_field.html" with field=rule_form.end_time %}</div>
+      <button class="btn btn-outline">Add time</button></form>
+  </section>
+
+  <section class="card" id="blocked"><h2>Days off</h2>
+    {% if blocked %}<ul class="list">{% for d in blocked %}<li class="row-between"><span><strong>{{ d.date|date:"D, M j, Y" }}</strong>{% if d.reason %} <span class="small muted">· {{ d.reason }}</span>{% endif %}</span>
+      <form method="post" class="mb-0">{% csrf_token %}<input type="hidden" name="form" value="delete-block"><input type="hidden" name="pk" value="{{ d.pk }}"><button class="btn btn-ghost">Unblock</button></form></li>{% endfor %}</ul>
+    {% else %}<p class="muted">No days blocked. Add games, exams or travel days here.</p>{% endif %}
+    <form method="post" class="form mt-2" novalidate>{% csrf_token %}<input type="hidden" name="form" value="block">
+      <div class="form-row">{% include "core/_field.html" with field=block_form.date %}{% include "core/_field.html" with field=block_form.reason %}</div>
+      <button class="btn btn-outline">Block date</button></form>
+  </section>
+</div>
+
+<section class="card mt-2" id="settings"><h2>Booking settings</h2>
+  <form method="post" class="form" novalidate>{% csrf_token %}<input type="hidden" name="form" value="settings">
+    {% with form=settings_form %}{% include "core/_form.html" %}{% endwith %}
+    <p class="small muted">Your meeting link is only ever shown to families on their confirmed booking page, never on your public profile.</p>
+    <button class="btn">Save settings</button></form>
+</section>
+
+<section class="card mt-2"><h2>Upcoming live sessions</h2>
+  {% for b in upcoming %}<div class="session-row"><div class="date-tile"><small>{{ b.start|date:"M" }}</small><b>{{ b.start|date:"j" }}</b><small>{{ b.start|date:"D" }}</small></div>
+    <div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">{{ b.start|date:"g:i A" }}–{{ b.end|date:"g:i A" }} · {{ b.player.first_name }}</div></div>
+    <span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></div>
+  {% empty %}<p class="muted mb-0">Nothing booked yet.</p>{% endfor %}
+</section>
+{% endtimezone %}
+{% endblock %}

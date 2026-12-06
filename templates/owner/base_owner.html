@@ -16,8 +16,15 @@
     <a href="{% url 'owner:reviews' %}" class="{% active '/owner/reviews' %}">Reviews</a>
     <a href="{% url 'owner:threads' %}" class="{% active '/owner/messages' %}">Messages</a>
     <a href="{% url 'owner:reports' %}" class="{% active '/owner/reports' %}">Reports</a>
+    <span class="group">Mentorship</span>
+    <a href="{% url 'owner:mentorship' %}" class="{% if request.path == '/owner/mentorship/' %}is-active{% endif %}">Revenue and commission</a>
+    <a href="{% url 'owner:mentors' %}" class="{% active '/owner/mentorship/mentors' %}">Mentors</a>
+    <a href="{% url 'owner:mentorship_bookings' %}" class="{% active '/owner/mentorship/bookings' %}">Mentorship bookings</a>
+    <a href="{% url 'owner:mentorship_transactions' %}" class="{% active '/owner/mentorship/transactions' %}">Transactions</a>
+    <a href="{% url 'owner:mentorship_categories' %}" class="{% active '/owner/mentorship/categories' %}">Categories</a>
     <span class="group">Site</span>
     <a href="{% url 'owner:content' %}" class="{% active '/owner/content' %}">Site content</a>
+    <a href="{% url 'owner:story' %}" class="{% active '/owner/story' %}">Our Story and pages</a>
     <a href="{% url 'owner:settings' %}" class="{% active '/owner/settings' %}">Settings</a>
     <a href="{% url 'owner:outbox' %}" class="{% active '/owner/outbox' %}">Notifications</a>
     <a href="{% url 'owner:audit' %}" class="{% active '/owner/audit' %}">Audit log</a>

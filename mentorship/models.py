@@ -500,6 +500,16 @@ class MentorshipBooking(models.Model):
         return self.payment_status in self.PAID_STATES
 
     @property
+    def status_tone(self):
+        """Badge colour for the status: ok, warn, bad or muted."""
+        if self.has_open_dispute:
+            return "bad"
+        return {
+            "requested": "warn", "pending_payment": "warn", "submitted": "warn", "in_review": "warn",
+            "confirmed": "ok", "completed": "ok", "payment_failed": "bad",
+        }.get(self.status, "muted")
+
+    @property
     def net_price_cents(self):
         return self.price_cents - self.refunded_cents
 

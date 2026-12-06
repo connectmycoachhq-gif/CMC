@@ -159,6 +159,14 @@ TWILIO_FROM_NUMBER = os.environ.get("TWILIO_FROM_NUMBER", "")
 PAYMENTS_BACKEND = os.environ.get("PAYMENTS_BACKEND", "simulated")
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_PUBLISHABLE_KEY = os.environ.get("STRIPE_PUBLISHABLE_KEY", "")
+STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+
+# Mentorship video meetings. "mentor_link" (default) uses each mentor's own Zoom or Google Meet room.
+# "zoom" creates a meeting per booking through a Zoom Server-to-Server OAuth app (set the three ZOOM_ values).
+MEETING_PROVIDER = os.environ.get("MEETING_PROVIDER", "mentor_link")
+ZOOM_ACCOUNT_ID = os.environ.get("ZOOM_ACCOUNT_ID", "")
+ZOOM_CLIENT_ID = os.environ.get("ZOOM_CLIENT_ID", "")
+ZOOM_CLIENT_SECRET = os.environ.get("ZOOM_CLIENT_SECRET", "")
 
 # Google Calendar sync (F-05). Unset = coaches see "not configured yet".
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")

@@ -2,7 +2,8 @@ from django.conf import settings
 
 from .models import SiteSettings
 
-PRIVATE_PREFIXES = ("/dashboard", "/players", "/account", "/book", "/bookings", "/messages", "/packages", "/coach/", "/owner")
+PRIVATE_PREFIXES = ("/dashboard", "/players", "/account", "/book", "/bookings", "/messages", "/packages", "/coach/", "/owner",
+                    "/mentor/", "/mentorship/book", "/mentorship/my", "/mentorship/files", "/mentorship/apply")
 
 
 def site(request):
@@ -13,8 +14,10 @@ def site(request):
 
         if user.is_family and hasattr(user, "family"):
             unread = Message.objects.filter(thread__family=user.family, read_at__isnull=True).exclude(sender=user).count()
-        elif user.is_coach and hasattr(user, "coach"):
-            unread = Message.objects.filter(thread__coach=user.coach, read_at__isnull=True).exclude(sender=user).count()
+        elif user.is_coach or user.is_mentor:
+            from django.db.models import Q
+
+            unread = Message.objects.filter(Q(thread__coach__user=user) | Q(thread__mentor__user=user), read_at__isnull=True).exclude(sender=user).count()
     # F-22: analytics only on public pages, never on pages with player data.
     is_public_page = not request.path.startswith(PRIVATE_PREFIXES)
     return {

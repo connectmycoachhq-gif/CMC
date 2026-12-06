@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Our Story · Founders and Mission · ConnectMyCoach{% endblock %}
+{% block description %}{{ sec.mission.paragraphs.0|default:"Why we built ConnectMyCoach, and the people behind it." }}{% endblock %}
+{% block content %}
+<div class="story" data-story>
+{% if user.is_owner and has_placeholders %}<div class="viewas-bar" role="status"><div class="container small">Owner note: some founder cards still show placeholder text. <a href="{% url 'owner:story' %}">Edit them in Our Story and pages</a>. Visitors see exactly what's below.</div></div>{% endif %}
+
+{% with s=sec.hero %}
+<section class="pitch-hero story-hero on-dark" id="top">
+  <div class="container reveal">
+    <p class="eyebrow">{{ s.eyebrow|default:"Our story" }}</p>
+    <h1 class="display">{{ s.headline|default:"The story behind ConnectMyCoach." }}</h1>
+    {% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}
+  </div>
+</section>
+{% endwith %}
+
+{% if nav %}<nav class="section-nav" aria-label="On this page" data-section-nav><div class="container">{% for s in nav %}<a href="#{{ s.key }}">{{ s.nav_label|default:s.eyebrow }}</a>{% endfor %}</div></nav>{% endif %}
+
+{% with s=sec.mission %}{% if s %}
+<section class="section-xl" id="mission">
+  <div class="container split">
+    <div class="reveal"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}</div>
+    <div class="prose reveal">{% for p in s.paragraphs %}<p{% if p|length < 70 %} class="highlight"{% endif %}>{{ p }}</p>{% endfor %}</div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.vision %}{% if s %}
+<section class="section-xl section-dark" id="vision">
+  <div class="container split">
+    <div class="story-image reveal">{% if s.image %}<img src="{{ s.image.url }}" alt="" loading="lazy">{% else %}<span class="art" aria-hidden="true"></span>{% endif %}<span class="caption">{{ s.subheadline|default:"From youth soccer to the collegiate level and beyond." }}</span></div>
+    <div class="reveal"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>
+      <div class="prose">{% for p in s.paragraphs %}<p{% if forloop.first %} class="highlight"{% endif %}>{{ p }}</p>{% endfor %}</div></div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.founders %}{% if s %}
+<section class="section-xl section-tint" id="founders">
+  <div class="container">
+    <div class="reveal" style="max-width:760px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}
+      {% for p in s.paragraphs %}<p class="muted">{{ p }}</p>{% endfor %}</div>
+    {% if founders %}
+    <div class="founder-grid{% if founders|length > 2 %} many{% endif %} mt-3 reveal-stagger">
+      {% for f in founders %}
+      <article class="founder-card">
+        <div class="portrait-wide">{% if f.photo %}<img src="{{ f.photo.url }}" alt="{{ f.name }}" loading="lazy">{% else %}<span aria-hidden="true">{{ f.initials }}</span>{% endif %}{% if f.is_placeholder %}<span class="ph">Placeholder</span>{% endif %}</div>
+        <div class="body">
+          <div><h3>{{ f.name }}</h3>{% if f.role_title %}<div class="title">{{ f.role_title }}</div>{% endif %}</div>
+          <p class="mb-0">{{ f.bio }}</p>
+          {% if f.soccer_background or f.playing_experience or f.education %}<dl>
+            {% if f.soccer_background %}<div><dt>Soccer background</dt><dd>{{ f.soccer_background }}</dd></div>{% endif %}
+            {% if f.playing_experience %}<div><dt>Playing experience</dt><dd class="pre">{{ f.playing_experience }}</dd></div>{% endif %}
+            {% if f.education %}<div><dt>Education</dt><dd>{{ f.education }}</dd></div>{% endif %}
+          </dl>{% endif %}
+          {% if f.why_founded %}<p class="why mb-0">{{ f.why_founded }}</p>{% endif %}
+          {% if f.social_links %}<div class="socials">{% for label, link in f.social_links %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{% include "core/_icon.html" with name="link" %} {{ label }}</a>{% endfor %}</div>{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.problem %}{% if s %}
+<section class="section-xl section-dark" id="problem">
+  <div class="container split">
+    <div class="reveal"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="big-quote" style="color:var(--mint)">{{ s.subheadline }}</p>{% endif %}
+      {% for p in s.paragraphs %}<p class="muted">{{ p }}</p>{% endfor %}</div>
+    <ol class="challenge-list reveal-stagger">{% for item in s.published_items %}<li>{% if item.title %}<strong>{{ item.title }}</strong> {% endif %}{{ item.text }}</li>{% endfor %}</ol>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.solution %}{% if s %}
+<section class="section-xl" id="solution">
+  <div class="container">
+    <div class="reveal" style="max-width:760px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}</div>
+    <div class="value-grid cols-4 mt-3 reveal-stagger">{% for item in s.published_items %}<{% if item.link_url %}a href="{{ item.link_url }}"{% else %}div{% endif %} class="value-card">
+      {% if item.icon %}<span class="icon-badge">{% include "core/_icon.html" with name=item.icon %}</span>{% endif %}<h3>{{ item.title }}</h3><p>{{ item.text }}</p></{% if item.link_url %}a{% else %}div{% endif %}>{% endfor %}</div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.values %}{% if s %}
+<section class="section-xl section-tint" id="values">
+  <div class="container">
+    <div class="reveal" style="max-width:760px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}</div>
+    <div class="value-grid cols-5 mt-3 reveal-stagger">{% for item in s.published_items %}<div class="value-tile">{% if item.icon %}<span class="icon-badge">{% include "core/_icon.html" with name=item.icon %}</span>{% endif %}<h3>{{ item.title }}</h3><p>{{ item.text }}</p></div>{% endfor %}</div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.different %}{% if s %}
+<section class="section-xl" id="different">
+  <div class="container">
+    <div class="reveal" style="max-width:820px"><p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-2">{{ s.headline }}</h2>{% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}</div>
+    <ul class="diff-list mt-3 reveal-stagger">{% for item in s.published_items %}<li>{% if item.icon %}<span class="icon-badge">{% include "core/_icon.html" with name=item.icon %}</span>{% endif %}<span>{{ item.title }}{% if item.text %} <span class="muted" style="font-weight:400">{{ item.text }}</span>{% endif %}</span></li>{% endfor %}</ul>
+    {% if s.note %}<p class="note-line">{% include "core/_icon.html" with name="shield" %}<span>{{ s.note }}</span></p>{% endif %}
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.message %}{% if s %}
+<section class="section-xl section-tint" id="message">
+  <div class="container" style="max-width:900px">
+    <div class="message-block reveal">
+      <p class="eyebrow">{{ s.eyebrow }}</p><h2 class="display-3">{{ s.headline }}</h2>
+      <div class="prose">{% for p in s.paragraphs %}<p{% if forloop.last %} class="highlight"{% endif %}>{{ p }}</p>{% endfor %}</div>
+      {% if s.note %}<p class="sign">{{ s.note }}</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+
+{% with s=sec.cta %}{% if s %}
+<section class="pitch-hero section-xl on-dark cta-band" id="cta">
+  <div class="container reveal">
+    <p class="eyebrow" style="justify-content:center">{{ s.eyebrow }}</p>
+    <h2 class="display-2">{{ s.headline }}</h2>
+    {% if s.subheadline %}<p class="lead">{{ s.subheadline }}</p>{% endif %}
+    <div class="row">{% for item in s.published_items %}<a class="btn btn-lg {% if forloop.first %}btn-light{% else %}btn-glass{% endif %}" href="{{ item.link_url }}">{{ item.title }}</a>{% endfor %}</div>
+  </div>
+</section>
+{% endif %}{% endwith %}
+</div>
+{% endblock %}

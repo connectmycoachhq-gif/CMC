@@ -51,6 +51,8 @@ def signup(request):
     if request.user.is_authenticated:
         return redirect("core:dashboard")
     role = request.GET.get("role", "family")
+    if role == "mentor":
+        return redirect("mentorship:apply")
     form = SignupForm(request.POST or None, initial={"role": role if role in ("family", "coach") else "family"})
     if request.method == "POST" and form.is_valid():
         d = form.cleaned_data
@@ -75,7 +77,10 @@ def signup(request):
         nxt = request.POST.get("next", "")
         send_verification(user, nxt)
         return redirect(f"{reverse('accounts:verify_needed')}?next={nxt}" if nxt else "accounts:verify_needed")
-    return render(request, "accounts/signup.html", {"form": form, "next": request.GET.get("next", "")})
+    nxt = request.GET.get("next", "") or request.POST.get("next", "")
+    purpose = "mentorship" if (request.GET.get("for") == "mentorship" or request.POST.get("purpose") == "mentorship"
+                               or nxt.startswith("/mentorship/")) else ""
+    return render(request, "accounts/signup.html", {"form": form, "next": request.GET.get("next", ""), "purpose": purpose})
 
 
 def verify_email(request, token):
@@ -264,7 +269,7 @@ def export_data(request):
         ],
         "reviews": [{"coach": r.coach.public_name, "stars": r.stars, "text": r.text, "created_at": r.created_at.isoformat()} for r in fam.reviews.all()],
         "messages": [
-            {"coach": t.coach.public_name, "messages": [{"from": m.sender.public_name, "at": m.created_at.isoformat(), "body": m.body} for m in t.messages.all()]}
+            {"with": t.counterpart_name, "messages": [{"from": m.sender.public_name, "at": m.created_at.isoformat(), "body": m.body} for m in t.messages.all()]}
             for t in fam.threads.all()
         ],
         "legal_acceptances": [{"document": a.document_slug, "version": a.version, "accepted_at": a.accepted_at.isoformat()} for a in user.legal_acceptances.all()],

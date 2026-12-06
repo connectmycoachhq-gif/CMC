@@ -1,0 +1,57 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ m.display_name }} · Mentor{% endblock %}
+{% block owner %}
+<p><a href="{% url 'owner:mentors' %}">← Mentors</a></p>
+<div class="row-between"><div class="row"><div class="portrait" style="width:72px;height:72px;border-radius:18px;border-width:0;font-size:1.4rem;box-shadow:none">{% if m.photo %}<img src="{{ m.photo.url }}" alt="">{% else %}{{ m.initials }}{% endif %}</div>
+  <div><h1 class="mb-0">{{ m.display_name }}</h1><p class="muted mb-0">{{ m.college }} · {{ m.get_division_display }} · {{ m.get_position_display }} · {{ m.get_playing_status_display }}</p></div></div>
+  <div class="row"><span class="badge badge-{% if m.status == 'approved' %}ok{% elif m.status == 'pending' %}warn{% else %}bad{% endif %}">{{ m.get_status_display }}</span>{% if m.is_public %}<span class="badge badge-ok">In marketplace</span>{% endif %}
+    <a class="btn btn-ghost" href="{{ m.get_absolute_url }}">Public profile</a>
+    <form method="post" action="{% url 'owner:view_as' m.user.pk %}">{% csrf_token %}<button class="btn btn-outline">View as mentor</button></form></div></div>
+<p class="muted mt-1">{{ m.user.email }}{% if m.user.email_verified %} (confirmed){% else %} (not confirmed){% endif %} · {{ m.get_timezone_display }} · applied {{ m.submitted_at|date:"M j, Y" }}{% if m.reviewed_at %} · reviewed {{ m.reviewed_at|date:"M j, Y" }}{% endif %}{% if m.user.is_coach %} · also a coach{% endif %}</p>
+{% if m.status_reason %}<div class="alert alert-warning">Shown to the mentor: {{ m.status_reason }}</div>{% endif %}
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Review</h2>
+    {% if problems %}<ul class="checklist">{% for p in problems %}<li><span class="mark"></span><div class="grow">{{ p }}</div></li>{% endfor %}</ul>
+    {% else %}<p><span class="badge badge-ok">✓ Ready to approve</span> Credentials verified{% if site.mentor_requires_background_check %}, background check clear{% endif %}, photo added.</p>{% endif %}
+    <div class="row mt-2">
+      {% if m.status == "pending" or m.status == "rejected" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="approve"><button class="btn" {% if problems %}disabled title="Resolve the items above first"{% endif %}>Approve</button></form>{% endif %}
+      {% if m.status == "suspended" %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="reinstate"><button class="btn" {% if problems %}disabled{% endif %}>Reinstate</button></form>{% endif %}
+    </div>
+    {% if m.status == "pending" %}<form method="post" class="form mt-2">{% csrf_token %}<div class="field"><label for="rreason">Reason (shown to the applicant)</label><textarea id="rreason" name="reason" rows="2"></textarea></div><button class="btn btn-ghost" name="action" value="reject" data-confirm="Reject this application?">Reject</button></form>{% endif %}
+    {% if m.status == "approved" %}<details class="panel mt-2"><summary>Suspend this mentor</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="suspend"><p class="small">Hides the profile at once and cancels active bookings with full refunds. Families and the mentor are told.</p><div class="field"><label for="sreason">Reason (shown to the mentor)</label><input id="sreason" type="text" name="reason"></div><button class="btn btn-danger" data-confirm="Suspend and refund all active bookings?">Suspend now</button></form></details>{% endif %}
+    <h3 class="mt-3">Credentials</h3>
+    {% if m.roster_url %}<p class="small">Roster or stats page: <a href="{{ m.roster_url }}" target="_blank" rel="noopener noreferrer">{{ m.roster_url|truncatechars:60 }}</a></p>{% endif %}
+    <ul class="list">{% for c in credentials %}<li class="row-between"><span><strong>{{ c.title }}</strong> <span class="small muted">· {{ c.get_kind_display }} · {{ c.uploaded_at|date:"M j" }}</span>
+        {% if c.file %}<br><a class="small" href="{% url 'owner:mentor_credential' c.pk %}" target="_blank" rel="noopener">Open file</a>{% endif %}{% if c.url %}<br><a class="small" href="{{ c.url }}" target="_blank" rel="noopener noreferrer">Open link</a>{% endif %}</span>
+      {% if c.verified %}<span class="badge badge-ok">Verified {{ c.verified_at|date:"M j" }}</span>{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="verify-credential"><input type="hidden" name="credential" value="{{ c.pk }}"><button class="btn btn-ghost">Mark verified</button></form>{% endif %}</li>
+    {% empty %}<li class="muted">No documents uploaded.</li>{% endfor %}</ul>
+    <p class="small muted">After checking, tick “Credentials verified” in the profile form and record the background check result.</p>
+  </section>
+
+  <section class="card"><h2>Money</h2>
+    <table class="price-lines"><tr><td>Bookings paid</td><td>{{ money.gross|money }}</td></tr><tr><td>Refunds</td><td>{{ money.refunds|money }}</td></tr>
+      <tr><td>Commission kept</td><td>{{ money.commission|money }}</td></tr><tr><td>Processing fees (platform)</td><td>{{ money.fees|money }}</td></tr>
+      <tr class="total"><td>Mentor earnings</td><td>{{ money.net|money }}</td></tr><tr><td>Paid out</td><td>{{ money.paid_out|money }}</td></tr><tr><td>Pending payout</td><td>{{ money.pending|money }}</td></tr></table>
+    <p class="small muted mt-1">Payout account: {% if m.can_be_paid %}connected ({{ m.stripe_account_id }}){% else %}not connected{% endif %} · {{ m.profile_views }} profile views · {{ m.sessions_completed }} sessions completed</p>
+    <h3 class="mt-2">Packages</h3>
+    <ul class="list">{% for p in packages %}<li class="row-between"><span>{{ p.title }} <span class="small muted">· {{ p.length_label }}{% if p.category %} · {{ p.category.name }}{% endif %}</span></span><span>{{ p.price_cents|money }}{% if not p.is_active %} <span class="badge badge-muted">Hidden</span>{% endif %}</span></li>{% empty %}<li class="muted">None yet.</li>{% endfor %}</ul>
+  </section>
+</div>
+
+<section class="card mt-2"><h2>Profile and verification</h2>
+  <form method="post" enctype="multipart/form-data" class="form">{% csrf_token %}<input type="hidden" name="action" value="save">{% include "core/_form.html" %}<button class="btn">Save</button></form>
+</section>
+
+<section class="card mt-2"><h2>Bookings</h2><div class="table-wrap"><table class="table"><thead><tr><th>Ref</th><th>Package</th><th>Family</th><th>When (ET)</th><th>Status</th><th class="num">Price</th><th class="num">Mentor earns</th></tr></thead><tbody>
+  {% for b in bookings %}<tr><td><a href="{% url 'owner:mentorship_booking' b.reference %}">{{ b.reference }}</a></td><td>{{ b.title }}</td><td>{{ b.family.user.get_full_name }}</td><td>{% if b.start %}{{ b.start|et:"Y-m-d g:i A" }}{% else %}Review{% endif %}</td><td><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></td><td class="num">{{ b.price_cents|money }}</td><td class="num">{{ b.mentor_net_cents|money }}</td></tr>{% empty %}<tr><td colspan="7" class="muted">No bookings.</td></tr>{% endfor %}</tbody></table></div></section>
+
+<section class="card mt-2" id="reviews"><h2>Reviews</h2>
+  {% for r in reviews %}<div class="review"><div class="row-between"><span class="stars">{{ r.rating|stars }}</span><span class="small muted">{{ r.created_at|date:"M j, Y" }} · {{ r.family.user.get_full_name }}</span></div><p class="mb-1">{{ r.text }}</p>
+    {% if r.is_hidden %}<p class="small"><span class="badge badge-muted">Hidden</span> {{ r.hidden_reason }}</p><form method="post">{% csrf_token %}<input type="hidden" name="review" value="{{ r.pk }}"><button class="btn btn-ghost" name="action" value="show-review">Show again</button></form>
+    {% else %}<form method="post" class="row">{% csrf_token %}<input type="hidden" name="review" value="{{ r.pk }}"><input type="text" name="reason" placeholder="Reason for hiding" aria-label="Reason for hiding" style="max-width:280px"><button class="btn btn-ghost" name="action" value="hide-review">Hide</button></form>{% endif %}</div>
+  {% empty %}<p class="muted mb-0">No reviews yet.</p>{% endfor %}
+</section>
+
+<details class="panel mt-2"><summary>Delete this mentor profile</summary><form method="post">{% csrf_token %}<p class="small">Only possible when there are no bookings. Otherwise suspend the mentor: the money history must be kept.</p><button class="btn btn-danger" name="action" value="delete" data-confirm="Delete this mentor profile permanently?">Delete profile</button></form></details>
+{% endblock %}

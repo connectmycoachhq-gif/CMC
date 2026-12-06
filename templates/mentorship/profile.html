@@ -1,0 +1,112 @@
+{% extends "base.html" %}{% load tz %}
+{% block title %}{{ m.display_name }}, {{ m.college }} · Soccer mentor · ConnectMyCoach{% endblock %}
+{% block description %}Mentorship from {{ m.display_name }}, {{ m.get_position_display }} at {{ m.college }} ({{ m.get_division_display }}). Live video sessions and film reviews.{% endblock %}
+{% block content %}
+<div class="profile-cover" aria-hidden="true"></div>
+<div class="container profile-hero">
+  {% if is_self and not m.is_public %}<div class="alert alert-info mt-2">This is a preview. Players can't see your profile until it's approved ({{ m.get_status_display }}).</div>{% endif %}
+  {% if user.is_owner and not m.is_public %}<div class="alert alert-warning mt-2">Owner preview: this profile is not public ({{ m.get_status_display }}). <a href="{% url 'owner:mentor' m.pk %}">Open in admin</a></div>{% endif %}
+  <div class="profile-card">
+    <div class="portrait">{% if m.photo %}<img src="{{ m.photo.url }}" alt="{{ m.display_name }}">{% else %}<span aria-hidden="true">{{ m.initials }}</span>{% endif %}</div>
+    <div class="who">
+      <span class="status-chip">{{ m.get_playing_status_display }}</span>
+      <h1>{{ m.display_name }}</h1>
+      <p class="mb-1" style="font-size:1.08rem">{{ m.get_position_display }} · {{ m.college }} · {{ m.get_division_display }}</p>
+      {% if m.headline %}<p class="muted mb-1">{{ m.headline }}</p>{% endif %}
+      <div class="row small">{% rating_badge m %}
+        {% if m.credentials_verified %}<span class="badge badge-verified">✓ Playing history verified</span>{% endif %}
+        {% if m.bg_status == "clear" %}<span class="badge badge-verified">✓ Background-checked</span>{% endif %}
+        {% if m.sessions_completed %}<span class="muted">{{ m.sessions_completed }} session{{ m.sessions_completed|pluralize }} completed</span>{% endif %}
+      </div>
+    </div>
+    <div class="row">
+      {% if user.is_family %}<a class="btn btn-outline" href="{% url 'messaging:start_mentor' m.slug %}">{% include "core/_icon.html" with name="chat" %} Ask a Question</a>
+        <form method="post" action="{% url 'mentorship:favorite' m.slug %}" class="mb-0">{% csrf_token %}<button class="btn btn-ghost" aria-pressed="{% if is_favorite %}true{% else %}false{% endif %}">{% if is_favorite %}{% include "core/_icon.html" with name="heart-fill" %} Saved{% else %}{% include "core/_icon.html" with name="heart" %} Save{% endif %}</button></form>
+      {% elif not user.is_authenticated %}<a class="btn btn-outline" href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}">{% include "core/_icon.html" with name="chat" %} Ask a Question</a>{% endif %}
+      <a class="btn" href="#packages">Book a session</a>
+    </div>
+  </div>
+
+  <dl class="fact-strip">
+    <div><dt>Division</dt><dd>{{ m.get_division_display }}</dd></div>
+    <div><dt>Position</dt><dd>{{ m.get_position_display }}</dd></div>
+    <div><dt>Team</dt><dd>{{ m.team }}</dd></div>
+    <div><dt>{% if m.grad_year %}Class of{% else %}Experience{% endif %}</dt><dd>{% if m.grad_year %}{{ m.grad_year }}{% else %}{{ m.years_playing|default:"—" }} years{% endif %}</dd></div>
+  </dl>
+
+  <div class="layout-side mt-3">
+    <div>
+      <section><h2>About {{ m.first_name }}</h2><p class="pre">{{ m.bio }}</p>{% if m.location %}<p class="small muted">{% include "core/_icon.html" with name="pin" %} {{ m.location }}{% if m.years_playing %} · {{ m.years_playing }} years playing{% endif %}</p>{% endif %}</section>
+
+      {% if m.experience_list or m.achievement_list %}
+      <section class="mt-3 grid grid-2">
+        {% if m.experience_list %}<div><h3>Playing experience</h3><ul class="ticks">{% for e in m.experience_list %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if m.achievement_list %}<div><h3>Achievements</h3><ul class="ticks">{% for a in m.achievement_list %}<li>{{ a }}</li>{% endfor %}</ul></div>{% endif %}
+      </section>
+      {% endif %}
+
+      <section class="mt-3"><h3>Areas of expertise</h3>
+        <ul class="tags">{% for c in m.categories.all %}<li>{{ c.name }}</li>{% endfor %}{% for s in m.specialty_list %}<li>{{ s }}</li>{% endfor %}</ul>
+      </section>
+
+      <section class="mt-4" id="packages"><h2>Sessions and services</h2>
+        <p class="muted">Prices are set by {{ m.first_name }}. You pay exactly the price shown, with no booking fee.</p>
+        {% if packages %}<div class="package-list">
+          {% for p in packages %}
+          <article class="package-card{% if p.kind != 'specialized' %} is-core{% endif %}">
+            <div class="top">
+              <div><h3>{{ p.title }}</h3>
+                <div class="meta">
+                  <span>{% if p.is_live %}{% include "core/_icon.html" with name="video" %}{% else %}{% include "core/_icon.html" with name="film" %}{% endif %} {{ p.length_label }}</span>
+                  {% if p.category %}<span>{{ p.category.name }}</span>{% endif %}
+                  {% if p.accepts_footage %}<span>{% include "core/_icon.html" with name="play" %} You send footage</span>{% endif %}
+                </div>
+              </div>
+              <div class="right"><div class="amount">{{ p.price_cents|money }}</div></div>
+            </div>
+            <p class="mb-0">{{ p.description }}</p>
+            {% if p.deliverable_list %}<ul class="ticks small mb-0">{% for d in p.deliverable_list %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
+            {% if p.category.disclaimer %}<p class="disclaimer mb-0">{% include "core/_icon.html" with name="shield" %}<span>{{ p.category.disclaimer }}</span></p>{% endif %}
+            <div class="row">{% if is_self %}<a class="btn btn-ghost" href="{% url 'mentorship:mentor_package' p.pk %}">Edit</a>{% elif m.is_public %}<a class="btn" href="{% url 'mentorship:book' p.pk %}">{% if p.is_live %}Choose a time{% else %}Book this review{% endif %} {% include "core/_icon.html" with name="arrow" cls="icon-arrow" %}</a>{% endif %}</div>
+          </article>
+          {% endfor %}
+        </div>
+        {% else %}<div class="card empty"><p class="mb-0">{{ m.first_name }} hasn't published any sessions yet.</p></div>{% endif %}
+      </section>
+
+      <section class="mt-4" id="reviews"><h2>Reviews</h2>
+        {% if m.rating_count %}
+        <div class="row mb-2" style="gap:22px;align-items:center">
+          <div><div class="rating-big">{{ m.rating_avg|floatformat:1 }}</div><span class="stars" aria-hidden="true">{{ m.rating_avg|stars }}</span><div class="small muted">{{ m.rating_count }} review{{ m.rating_count|pluralize }}</div></div>
+          {% if subavg.c or subavg.a or subavg.v %}<div class="subratings grow">
+            <div>Communication<strong>{{ subavg.c|floatformat:1|default:"—" }}</strong></div>
+            <div>Quality of advice<strong>{{ subavg.a|floatformat:1|default:"—" }}</strong></div>
+            <div>Value<strong>{{ subavg.v|floatformat:1|default:"—" }}</strong></div>
+          </div>{% endif %}
+        </div>
+        {% endif %}
+        {% for r in reviews %}<div class="review"><div class="row-between"><span class="stars" aria-label="{{ r.rating }} out of 5 stars">{{ r.rating|stars }}</span><span class="muted small">{{ r.created_at|date:"M Y" }}</span></div>
+          <p class="mt-1 mb-1">{{ r.text }}</p><div class="small muted">{{ r.reviewer_label }} · {{ r.booking.title }}</div>
+          {% if r.reply %}<div class="reply"><strong>{{ m.first_name }} replied:</strong> {{ r.reply }}</div>{% endif %}</div>
+        {% empty %}<p class="muted">{{ m.first_name }} is new to ConnectMyCoach Mentorship, so there are no reviews yet. Reviews come only from families who completed a session.</p>{% endfor %}
+      </section>
+      <p class="small mt-3"><a href="{% url 'core:report' %}?mentor={{ m.slug }}">Report a concern about this mentor</a></p>
+    </div>
+
+    <aside class="stack sticky">
+      {% if preview_package %}
+      <div class="card"><div class="row-between mb-1"><h3 class="mb-0">Next open times</h3></div>
+        {% include "mentorship/_tz_switch.html" %}
+        {% if preview %}{% timezone tz %}<div class="slot-days mt-1">{% for day, times in preview.items %}<div><h4 class="small muted mb-1" style="margin:8px 0 6px">{{ day|date:"l, M j" }}</h4>
+          <div class="slots">{% for t in times %}<a class="slot" href="{% url 'mentorship:book' preview_package.pk %}?start={{ t.isoformat|urlencode }}&tz={{ tz|urlencode }}">{{ t|date:"g:i A" }}</a>{% endfor %}</div></div>{% endfor %}</div>{% endtimezone %}
+          <p class="small muted mt-1 mb-0">{{ preview_package.title }} ({{ preview_package.duration_minutes }} min). Times in {{ tz_label }}. {% if m.booking_mode == "request" %}{{ m.first_name }} confirms each request within {{ site.mentor_request_expiry_hours }} hours; your card is only charged once they accept.{% else %}Sessions confirm instantly.{% endif %}</p>
+        {% else %}<p class="small muted mb-0">No open times in the next two weeks. Try a film review, or ask {{ m.first_name }} a question.</p>{% endif %}
+      </div>
+      {% endif %}
+      {% if pathway and pathway in m.categories.all %}<div class="card"><h3>About college pathway advice</h3><p class="small mb-0">{{ pathway.disclaimer }}</p></div>{% endif %}
+      <div class="card policy"><h3>Cancellation</h3><p class="small mb-1">{{ m.get_cancellation_policy_display }}. If {{ m.first_name }} cancels, you always get a full refund.</p><a class="small" href="{% url 'core:legal' 'terms' %}">Terms of service</a></div>
+      <div class="card"><h3>Safe by design</h3><ul class="ticks small mb-0"><li>Messages and sessions stay on ConnectMyCoach</li><li>Your footage is private to you and your mentor</li><li>Pay securely; we never store card numbers</li></ul></div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

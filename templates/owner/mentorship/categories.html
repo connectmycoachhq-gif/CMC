@@ -1,0 +1,8 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Mentorship categories{% endblock %}
+{% block owner %}
+<div class="row-between"><div><h1 class="mb-0">Mentorship categories</h1><p class="muted">The services mentors can offer. Topics and disclaimers show on the mentorship pages and at checkout.</p></div><a class="btn" href="{% url 'owner:mentorship_category_new' %}">Add category</a></div>
+<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>Order</th><th>Category</th><th>Status</th><th class="num">Mentors</th><th class="num">Bookings</th><th>Disclaimer</th><th></th></tr></thead><tbody>
+  {% for c in categories %}<tr><td>{{ c.order }}</td><td><strong>{{ c.name }}</strong><div class="small muted">{{ c.tagline }}</div></td><td>{% if c.is_active %}<span class="badge badge-ok">Active</span>{% else %}<span class="badge badge-muted">Hidden</span>{% endif %}</td><td class="num">{{ c.n_mentors }}</td><td class="num">{{ c.n_bookings }}</td><td>{% if c.disclaimer %}Yes{% else %}<span class="muted">No</span>{% endif %}</td><td><a href="{% url 'owner:mentorship_category' c.pk %}">Edit</a></td></tr>
+  {% empty %}<tr><td colspan="7" class="muted">No categories.</td></tr>{% endfor %}</tbody></table></div></div>
+{% endblock %}

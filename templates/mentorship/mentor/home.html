@@ -1,0 +1,44 @@
+{% extends "mentorship/mentor/base.html" %}{% load tz %}
+{% block heading %}Welcome back, {{ m.first_name }}{% endblock %}
+{% block mentor %}
+{% timezone tz %}
+<div class="kpis mb-3">
+  {% include "mentorship/_kpi.html" with label="Your earnings" value=money.net|money hint="After commission and refunds" %}
+  {% include "mentorship/_kpi.html" with label="Pending payout" value=money.pending|money hint="Released after the hold period" %}
+  {% include "mentorship/_kpi.html" with label="Sessions completed" value=completed hint=total|stringformat:"s"|add:" bookings in total" %}
+  {% if m.rating_count %}{% include "mentorship/_kpi.html" with label="Rating" value=m.rating_avg|floatformat:1 hint=m.rating_count|stringformat:"s"|add:" reviews" %}{% else %}{% include "mentorship/_kpi.html" with label="Profile views" value=m.profile_views hint="Since you joined" %}{% endif %}
+</div>
+
+<div class="layout-side"><div class="stack">
+  {% if requests %}<section class="card"><h2>Requests waiting for you</h2>
+    {% for b in requests %}<div class="session-row"><div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">{{ b.player.first_name }} · {% if b.start %}{{ b.start|date:"D M j, g:i A" }} {{ tz_label }} · {% endif %}reply by {{ b.request_expires_at|date:"D g:i A" }}</div></div><span class="small">{{ b.mentor_earnings_cents|money }}</span><a class="btn" href="{{ b.get_absolute_url }}">Reply</a></div>{% endfor %}
+  </section>{% endif %}
+
+  <section class="card"><div class="row-between"><h2 class="mb-0">Upcoming sessions</h2>{% if upcoming_count > 5 %}<a href="{% url 'mentorship:mentor_bookings' %}?status=confirmed">All {{ upcoming_count }}</a>{% endif %}</div>
+    {% for b in upcoming %}<div class="session-row"><div class="date-tile"><small>{{ b.start|date:"M" }}</small><b>{{ b.start|date:"j" }}</b><small>{{ b.start|date:"D" }}</small></div>
+      <div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">{{ b.start|date:"g:i A" }}–{{ b.end|date:"g:i A" }} {{ tz_label }} · {{ b.player.first_name }}, {{ b.player.age_group }}</div></div>
+      {% if b.meeting_url %}<a class="btn btn-outline" href="{{ b.meeting_url }}" target="_blank" rel="noopener noreferrer">Join</a>{% endif %}<a class="btn btn-ghost" href="{{ b.get_absolute_url }}">Open</a></div>
+    {% empty %}<div class="empty">{% include "core/_icon.html" with name="video" %}<p class="mb-0">No sessions booked yet.{% if m.status == "approved" %} Share your profile link to get your first booking.{% endif %}</p></div>{% endfor %}
+  </section>
+
+  {% if to_review %}<section class="card"><h2>Film to review</h2>
+    {% for b in to_review %}<div class="session-row"><span class="icon-badge">{% include "core/_icon.html" with name="film" %}</span><div class="grow"><strong><a href="{{ b.get_absolute_url }}">{{ b.title }}</a></strong><div class="small muted">{{ b.player.first_name }} · due {{ b.due_at|date:"D M j, g:i A" }}</div></div><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span><a class="btn" href="{{ b.get_absolute_url }}">Open</a></div>{% endfor %}
+  </section>{% endif %}
+
+  {% if awaiting_feedback %}<section class="card"><h2>Add feedback to recent sessions</h2><p class="small muted">Written notes after a call are what families value most.</p>
+    {% for b in awaiting_feedback %}<div class="session-row"><div class="grow"><strong>{{ b.title }}</strong><div class="small muted">{{ b.player.first_name }} · {{ b.start|date:"M j" }}</div></div>{% if b.status == "confirmed" %}<a class="btn btn-ghost" href="{{ b.get_absolute_url }}">Mark complete</a>{% endif %}<a class="btn btn-outline" href="{% url 'mentorship:feedback_edit' b.reference %}">Write feedback</a></div>{% endfor %}
+  </section>{% endif %}
+</div>
+<aside class="stack">
+  
+  <section class="card"><h3>Your setup</h3>
+    <ul class="setup-list">{% for label, ok, link in steps %}<li class="{% if ok %}done{% endif %}"><span class="tick">{% if ok %}{% include "core/_icon.html" with name="check" %}{% endif %}</span><span class="grow">{% if link and not ok %}<a href="{{ link }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</span></li>{% endfor %}</ul>
+  </section>
+  <section class="card"><h3>Quick links</h3><ul class="list small mb-0">
+    <li><a href="{% url 'mentorship:mentor_services' %}">Add a specialized package</a></li>
+    <li><a href="{% url 'mentorship:mentor_calendar' %}">Block a date</a></li>
+    <li><a href="{% url 'messaging:inbox' %}">Messages</a></li>
+    <li><a href="{% url 'core:legal' 'mentor-agreement' %}">Mentor Agreement</a></li></ul></section>
+</aside></div>
+{% endtimezone %}
+{% endblock %}

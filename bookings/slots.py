@@ -29,6 +29,13 @@ def _holding_bookings(coach_ids, start, end, exclude_id=None):
     return qs.values_list("coach_id", "start", "end")
 
 
+def _mentorship_busy(user_id, start, end):
+    """Live mentorship sessions of a coach who is also a mentor: the same person can't be in two places."""
+    from mentorship.slots import mentorship_busy
+
+    return mentorship_busy(user_id, start, end)
+
+
 class CoachCalendar:
     """Everything needed to compute a coach's open times, loaded once."""
 
@@ -43,6 +50,7 @@ class CoachCalendar:
             self.blocked = {b.date for b in coach.blocked_dates.all()}
             busy = [(s, e) for _, s, e in _holding_bookings([coach.pk], start - buffer * 2, end + buffer * 2, exclude_booking_id)]
             busy += list(CalendarBusy.objects.filter(coach=coach, start__lt=end, end__gt=start).values_list("start", "end"))
+            busy += _mentorship_busy(coach.user_id, start - buffer * 2, end + buffer * 2)
             self.busy = busy
 
     def is_free(self, s, e):
@@ -130,6 +138,12 @@ def bulk_next_slot(coaches, length=60, days=HORIZON_DAYS):
         busy.setdefault(cid, []).append((s, e))
     for cid, s, e in CalendarBusy.objects.filter(coach_id__in=ids, start__lt=end, end__gt=start).values_list("coach_id", "start", "end"):
         busy.setdefault(cid, []).append((s, e))
+    from mentorship.models import MentorshipBooking
+    by_user = {c.user_id: c.pk for c in coaches}
+    for uid, s, e in MentorshipBooking.objects.filter(
+        mentor__user_id__in=list(by_user), format="live", status="confirmed", start__lt=end, end__gt=start
+    ).values_list("mentor__user_id", "start", "end"):
+        busy.setdefault(by_user[uid], []).append((s, e))
     out = {}
     for c in coaches:
         rules = list(c.availability_rules.all())

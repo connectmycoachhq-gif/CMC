@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{% block mtitle %}Mentor dashboard{% endblock %} · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  {% include "core/_account_nav.html" %}
+  {% if m.status == "pending" %}<div class="alert alert-info"><strong>Your application is under review.</strong> We'll email you within 2 business days. Meanwhile, finish the setup steps so you're ready to be booked the moment you're approved.</div>
+  {% elif m.status == "rejected" %}<div class="alert alert-error"><strong>Your application wasn't approved.</strong>{% if m.status_reason %} {{ m.status_reason }}{% endif %} Questions? <a href="{% url 'core:report' %}">Contact us</a>.</div>
+  {% elif m.status == "suspended" %}<div class="alert alert-warning"><strong>Your mentor profile is paused</strong> and hidden from players.{% if m.status_reason %} {{ m.status_reason }}{% endif %} <a href="{% url 'core:report' %}">Contact us</a>.</div>{% endif %}
+  <div class="row-between mb-2"><div><p class="eyebrow mb-1">Mentor dashboard</p><h1 class="display-3 mb-0">{% block heading %}Overview{% endblock %}</h1></div>
+    <div class="row">{% block actions %}{% if m.slug %}<a class="btn btn-ghost" href="{{ m.get_absolute_url }}">View public profile</a>{% endif %}{% endblock %}</div></div>
+  {% with n=request.resolver_match.url_name %}
+  <nav class="tabs" aria-label="Mentor dashboard">
+    <a href="{% url 'mentorship:mentor_home' %}" class="{% if n == 'mentor_home' %}is-active{% endif %}">Overview</a>
+    <a href="{% url 'mentorship:mentor_profile' %}" class="{% if n == 'mentor_profile' %}is-active{% endif %}">Profile</a>
+    <a href="{% url 'mentorship:mentor_services' %}" class="{% if n == 'mentor_services' or n == 'mentor_package' or n == 'mentor_package_new' %}is-active{% endif %}">Services</a>
+    <a href="{% url 'mentorship:mentor_calendar' %}" class="{% if n == 'mentor_calendar' %}is-active{% endif %}">Calendar</a>
+    <a href="{% url 'mentorship:mentor_bookings' %}" class="{% if n == 'mentor_bookings' %}is-active{% endif %}">Bookings</a>
+    <a href="{% url 'mentorship:mentor_submissions' %}" class="{% if n == 'mentor_submissions' %}is-active{% endif %}">Submissions</a>
+    <a href="{% url 'mentorship:mentor_earnings' %}" class="{% if n == 'mentor_earnings' %}is-active{% endif %}">Earnings</a>
+    <a href="{% url 'mentorship:mentor_reviews' %}" class="{% if n == 'mentor_reviews' %}is-active{% endif %}">Reviews</a>
+  </nav>
+  {% endwith %}
+  {% block mentor %}{% endblock %}
+</div>
+{% endblock %}
