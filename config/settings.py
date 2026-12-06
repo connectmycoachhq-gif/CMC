@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "coaches",
     "bookings",
     "messaging",
+    "mentorship",
     "owner",
 ]
 

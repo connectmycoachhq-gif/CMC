@@ -2,6 +2,8 @@ from datetime import date
 
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+
+from core.timezones import DEFAULT_TZ, TIMEZONE_CHOICES
 from django.utils import timezone
 
 from core.crypto import decrypt, encrypt
@@ -34,6 +36,7 @@ class User(AbstractUser):
     class Role(models.TextChoices):
         FAMILY = "family", "Family"
         COACH = "coach", "Coach"
+        MENTOR = "mentor", "Mentor"
         OWNER = "owner", "Owner"
 
     username = None
@@ -48,6 +51,8 @@ class User(AbstractUser):
     suspended_reason = models.CharField(max_length=255, blank=True)
     owner_notes = models.TextField(blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True)
+    timezone = models.CharField("Time zone", max_length=40, choices=TIMEZONE_CHOICES, default=DEFAULT_TZ,
+                                help_text="Mentorship times are shown in this time zone.")
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = []
@@ -63,6 +68,18 @@ class User(AbstractUser):
     @property
     def is_coach(self):
         return self.role == self.Role.COACH
+
+    @property
+    def is_mentor(self):
+        return self.role == self.Role.MENTOR
+
+    @property
+    def mentor_profile(self):
+        """The mentor profile of a mentor, or of a coach who also mentors; None otherwise."""
+        try:
+            return self.mentor
+        except Exception:
+            return None
 
     @property
     def is_owner(self):

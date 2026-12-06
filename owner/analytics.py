@@ -32,7 +32,7 @@ def _periods(kind, n):
 
 
 def period_stats(start, end):
-    tx = PaymentTransaction.objects.filter(created_at__gte=start, created_at__lt=end)
+    tx = PaymentTransaction.objects.filter(created_at__gte=start, created_at__lt=end, mentorship_booking__isnull=True)
     charges = tx.filter(kind=T.CHARGE).aggregate(s=Sum("amount_cents"), f=Sum("fee_cents"))
     credit_used = tx.filter(kind=T.CREDIT_USED).aggregate(s=Sum("amount_cents"))["s"] or 0
     refunds = tx.filter(kind=T.REFUND).aggregate(s=Sum("amount_cents"))["s"] or 0

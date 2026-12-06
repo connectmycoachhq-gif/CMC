@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 
@@ -51,6 +54,31 @@ class SiteSettings(models.Model):
         max_length=200, default="Every coach is background-checked and verified on their university roster."
     )
     contact_email = models.EmailField(default="hello@connectmycoach.example")
+
+    # ----- Mentorship marketplace -----
+    mentor_commission_pct = models.DecimalField(
+        "Mentorship platform commission (%)", max_digits=4, decimal_places=2, default=Decimal("30"),
+        validators=[MinValueValidator(Decimal("25")), MaxValueValidator(Decimal("30"))],
+        help_text="Share of every mentorship payment the platform keeps: 25 to 30%. The mentor earns the rest. "
+                  "Applies to new bookings; existing bookings keep the rate they were booked at.",
+    )
+    processing_fee_pct = models.DecimalField(
+        "Card processing fee (%)", max_digits=4, decimal_places=2, default=Decimal("2.90"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("10"))],
+        help_text="What the payment provider charges per payment (Stripe's US card rate is 2.9% + 30¢). "
+                  "Recorded separately from the commission and paid by the platform out of its commission.",
+    )
+    processing_fee_fixed_cents = models.PositiveIntegerField("Card processing fee per payment (cents)", default=30)
+    mentor_min_price_dollars = models.PositiveIntegerField("Lowest price a mentor may charge ($)", default=10)
+    mentor_max_price_dollars = models.PositiveIntegerField("Highest price a mentor may charge ($)", default=1000)
+    mentor_request_expiry_hours = models.PositiveIntegerField("Hours a mentor has to accept a request", default=24)
+    mentor_upload_max_mb = models.PositiveIntegerField(
+        "Largest video upload (MB)", default=250, validators=[MinValueValidator(1), MaxValueValidator(2048)]
+    )
+    mentor_requires_background_check = models.BooleanField(
+        "Mentors need a clear background check before approval", default=True,
+        help_text="Mentors meet minors on video calls, so this is on by default.",
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -75,11 +103,24 @@ class SiteSettings(models.Model):
 
 
 class Founder(models.Model):
-    name = models.CharField(max_length=100)
-    role_title = models.CharField(max_length=100, blank=True)
-    photo = models.ImageField(upload_to="founders/", blank=True)
-    bio = models.TextField()
+    """A founder card on the home page and the Our Story page. Edited in Owner > Our Story."""
+
+    name = models.CharField("Full name", max_length=100)
+    role_title = models.CharField("Founder title", max_length=100, blank=True)
+    photo = models.ImageField("Profile photo", upload_to="founders/", blank=True)
+    bio = models.TextField("Short biography")
     soccer_background = models.CharField(max_length=255, blank=True)
+    playing_experience = models.TextField(blank=True)
+    education = models.CharField("Education or college background", max_length=255, blank=True)
+    why_founded = models.TextField("Why they helped create the platform", blank=True)
+    linkedin_url = models.URLField("LinkedIn", blank=True)
+    instagram_url = models.URLField("Instagram", blank=True)
+    x_url = models.URLField("X (Twitter)", blank=True)
+    website_url = models.URLField("Other link", blank=True)
+    is_placeholder = models.BooleanField(
+        default=False, help_text="Marks a card still holding placeholder text. Untick once the real details are in."
+    )
+    is_published = models.BooleanField("Show on the site", default=True)
     order = models.PositiveIntegerField(default=0)
 
     class Meta:
@@ -87,6 +128,83 @@ class Founder(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def initials(self):
+        parts = [p for p in self.name.replace("[", "").replace("]", "").split() if p[:1].isalpha()]
+        return "".join(p[0] for p in parts[:2]).upper() or "CM"
+
+    @property
+    def social_links(self):
+        return [(label, url) for label, url in [
+            ("LinkedIn", self.linkedin_url), ("Instagram", self.instagram_url), ("X", self.x_url), ("Website", self.website_url),
+        ] if url]
+
+
+class StorySection(models.Model):
+    """An editable block of copy on the Our Story page or the Mentorship landing page.
+
+    Templates place each section by its `key`, so the owner can rewrite every word,
+    hide a section, or reorder its items without a code change.
+    """
+
+    class Page(models.TextChoices):
+        STORY = "story", "Our Story"
+        MENTORSHIP = "mentorship", "Mentorship"
+
+    page = models.CharField(max_length=20, choices=Page.choices)
+    key = models.SlugField(max_length=40, help_text="Where the section sits on the page. Fixed.")
+    nav_label = models.CharField("Menu label", max_length=60, blank=True, help_text="Name in the page's section menu.")
+    eyebrow = models.CharField("Small label above the headline", max_length=80, blank=True)
+    headline = models.CharField(max_length=200)
+    subheadline = models.CharField("Supporting line", max_length=300, blank=True)
+    body = models.TextField(blank=True, help_text="Leave a blank line between paragraphs.")
+    note = models.TextField(blank=True, help_text="Small print under the section, such as a disclaimer.")
+    image = models.ImageField(upload_to="story/", blank=True)
+    is_published = models.BooleanField("Show on the site", default=True)
+    order = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["page", "order", "id"]
+        constraints = [models.UniqueConstraint(fields=["page", "key"], name="story_section_unique_key")]
+
+    def __str__(self):
+        return f"{self.get_page_display()}: {self.nav_label or self.headline}"
+
+    @property
+    def paragraphs(self):
+        return [p.strip() for p in self.body.replace("\r\n", "\n").split("\n\n") if p.strip()]
+
+    @property
+    def published_items(self):
+        return [i for i in self.items.all() if i.is_published]
+
+
+class StoryItem(models.Model):
+    """A card or list entry inside a section: a challenge, a core value, a differentiator, a button."""
+
+    ICONS = [
+        ("", "None"), ("compass", "Compass"), ("film", "Film"), ("play", "Play"), ("chart", "Chart"), ("ball", "Ball"),
+        ("graduation", "Graduation cap"), ("briefcase", "Briefcase"), ("key", "Key"), ("trend", "Trending up"),
+        ("people", "People"), ("star", "Star"), ("check", "Check"), ("shield", "Shield"), ("chat", "Chat"), ("target", "Target"),
+    ]
+
+    section = models.ForeignKey(StorySection, on_delete=models.CASCADE, related_name="items")
+    title = models.CharField(max_length=160, blank=True)
+    text = models.TextField(blank=True)
+    icon = models.CharField(max_length=20, choices=ICONS, blank=True)
+    link_url = models.CharField(
+        "Button link", max_length=200, blank=True, help_text="For buttons only: a page on this site such as /mentorship/ or a full https:// link."
+    )
+    is_published = models.BooleanField("Show on the site", default=True)
+    order = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return self.title or self.text[:60]
 
 
 class FAQ(models.Model):
@@ -119,6 +237,7 @@ class LegalDocument(models.Model):
         ALL = "all", "Everyone"
         FAMILY = "family", "Families"
         COACH = "coach", "Coaches"
+        MENTOR = "mentor", "Mentors"
 
     slug = models.SlugField(unique=True)
     title = models.CharField(max_length=120)

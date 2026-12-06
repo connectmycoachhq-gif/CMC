@@ -129,7 +129,8 @@ class PaymentTransaction(models.Model):
         AUTHORIZATION = "authorization", "Card hold"
         VOID = "void", "Hold released"
         REFUND = "refund", "Refund"
-        TRANSFER = "transfer", "Coach payout"
+        TRANSFER = "transfer", "Payout"
+        TRANSFER_REVERSAL = "transfer_reversal", "Payout reversed"
         CREDIT_ISSUED = "credit_issued", "Credit issued"
         CREDIT_USED = "credit_used", "Credit used"
 
@@ -138,8 +139,13 @@ class PaymentTransaction(models.Model):
     package = models.ForeignKey("PackagePurchase", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
     family = models.ForeignKey("accounts.FamilyProfile", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
     coach = models.ForeignKey("coaches.CoachProfile", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
+    mentorship_booking = models.ForeignKey(
+        "mentorship.MentorshipBooking", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions"
+    )
+    mentor = models.ForeignKey("mentorship.MentorProfile", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
     amount_cents = models.IntegerField()
-    fee_cents = models.IntegerField(default=0)
+    fee_cents = models.IntegerField(default=0, help_text="Platform fee or commission in this movement")
+    processing_fee_cents = models.IntegerField(default=0, help_text="Card processing cost (mentorship), kept apart from the commission")
     processor_ref = models.CharField(max_length=64, blank=True)
     card_last4 = models.CharField(max_length=4, blank=True)
     note = models.CharField(max_length=255, blank=True)
