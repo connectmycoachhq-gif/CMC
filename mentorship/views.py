@@ -21,6 +21,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from accounts.models import Player, User
+from compliance.models import listable_q
 from bookings.payments import PaymentError, get_gateway
 from core.audit import activity, client_ip
 from core.decorators import role_required
@@ -28,15 +29,17 @@ from core.models import SiteSettings, StorySection
 from core.notify import notify_owners, url
 from core.timezones import TIMEZONE_CHOICES, TIMEZONE_NAMES, safe_zone, short_label
 
+from compliance.services import profile_or_404
 from . import services, slots
 from .forms import (
     DIVISION_CHOICES, POSITION_CHOICES, AccountForm, ActionItemForm, FeedbackForm, GoalForm, MentorApplicationForm, ReviewForm,
     SubmissionForm,
 )
 from .models import (
-    ActionItem, DevelopmentGoal, FavoriteMentor, MentorCredential, MentorFeedback, MentorPackage, MentorProfile, MentorReview,
-    MentorshipBooking, MentorshipCategory, VideoSubmission,
+    ActionItem, DevelopmentGoal, FavoriteMentor, MentorCredential, MentorFeedback, MentorPackage, MentorPlan, MentorProfile,
+    MentorReview, MentorshipBooking, MentorshipCategory, VideoSubmission,
 )
+from .pricing import direct_split
 from .services import MentorshipError
 
 B = MentorshipBooking
@@ -60,7 +63,8 @@ def viewer_tz(request):
 
 
 def public_mentors():
-    return MentorProfile.objects.filter(status=MentorProfile.Status.APPROVED, user__is_active=True, user__deleted_at__isnull=True)
+    return MentorProfile.objects.filter(listable_q("user__athlete__", "mentorship"), status=MentorProfile.Status.APPROVED,
+                                        user__is_active=True, user__deleted_at__isnull=True)
 
 
 def sections(page):
@@ -160,18 +164,20 @@ def marketplace(request):
 
 
 def profile(request, slug):
-    m = get_object_or_404(MentorProfile.objects.select_related("user").prefetch_related("categories"), slug=slug)
+    m = profile_or_404(MentorProfile.objects.select_related("user").prefetch_related("categories"), slug, request.user)
     is_self = request.user.is_authenticated and request.user.pk == m.user_id
     is_owner = request.user.is_authenticated and request.user.is_owner
     if not m.is_public and not is_self and not is_owner:
         raise Http404
     services.record_view(m, request)
     tz = viewer_tz(request)
-    packages = list(m.packages.filter(is_active=True).select_related("category").order_by("order", "kind", "price_cents"))
-    live = [p for p in packages if p.is_live]
+    packages = [p for p in m.packages.filter(is_active=True).select_related("category").order_by("order", "kind", "price_cents")
+                if services.bookable(p)]
+    fam = _family_of(request)
+    intro_open = any(p.is_intro for p in packages) and not (fam and services.intro_used(fam, m))
     preview, preview_package = {}, None
-    if live:
-        preview_package = min(live, key=lambda p: (p.duration_minutes, p.price_cents))
+    if intro_open:
+        preview_package = next(p for p in packages if p.is_intro)
         for day, times in slots.slots_by_day(m, preview_package.duration_minutes, tz, days=14).items():
             preview[day] = times[:6]
             if len(preview) >= 5:
@@ -179,11 +185,11 @@ def profile(request, slug):
     visible = m.reviews.filter(is_hidden=False)
     reviews = visible.select_related("family__user", "booking")[:20]
     subavg = visible.aggregate(c=Avg("communication"), a=Avg("advice_quality"), v=Avg("value"))
-    fam = _family_of(request)
     return render(request, "mentorship/profile.html", {
         "m": m, "packages": packages, "preview": preview, "preview_package": preview_package, "reviews": reviews, "subavg": subavg,
         "tz": tz, "tz_label": short_label(tz), "tz_choices": TIMEZONE_CHOICES, "is_self": is_self,
         "is_favorite": bool(fam and fam.favorite_mentors.filter(mentor=m).exists()),
+        "intro_open": intro_open,
         "pathway": MentorshipCategory.objects.filter(slug="college-pathway").first(),
         "site": SiteSettings.get(),
     })
@@ -192,7 +198,7 @@ def profile(request, slug):
 @role_required("family")
 @require_POST
 def toggle_favorite(request, slug):
-    m = get_object_or_404(public_mentors(), slug=slug)
+    m = profile_or_404(public_mentors(), slug, request.user)
     fam = request.user.family
     fav = FavoriteMentor.objects.filter(family=fam, mentor=m)
     if fav.exists():
@@ -215,77 +221,132 @@ def _parse_slot(value):
     return dt if timezone.is_aware(dt) else None
 
 
-def book(request, package_id):
-    package = get_object_or_404(MentorPackage.objects.select_related("mentor__user", "category"), pk=package_id)
-    m = package.mentor
-    if not m.is_public or not package.is_active:
-        raise Http404
+def _family_gate(request, back):
+    """Redirect for visitors who can't book yet, or None."""
     if not request.user.is_authenticated:
         messages.info(request, "Log in or create a free family account to book. It takes a minute.")
         return redirect(f"{reverse('accounts:login')}?next={urllib.parse.quote(request.get_full_path())}")
     if not request.user.is_family:
-        messages.warning(request, "Mentorship sessions are booked from a parent or player account.")
-        return redirect(m.get_absolute_url())
+        messages.warning(request, "Mentorship is booked from a parent or player account.")
+        return redirect(back)
     if not request.user.email_verified:
         messages.warning(request, "Please confirm your email address to book. We sent you a link.")
         return redirect(f"{reverse('accounts:verify_needed')}?next={urllib.parse.quote(request.get_full_path())}")
-    family = request.user.family
-    players = list(family.players.filter(is_active=True))
-    if not players:
+    if not request.user.family.players.filter(is_active=True).exists():
         messages.info(request, "Add the player this mentorship is for first.")
         return redirect(f"{reverse('accounts:player_add')}?next={urllib.parse.quote(request.get_full_path())}")
+    return None
+
+
+def _card_from(request, family):
+    if request.POST.get("card_choice") == "saved" and family.saved_card_last4:
+        return {"token": "saved", "last4": family.saved_card_last4, "brand": family.saved_card_brand}
+    return get_gateway().tokenize(request.POST.get("card_number"), request.POST.get("card_exp"), request.POST.get("card_cvc"))
+
+
+def _remember_card(family, card):
+    if card and card.get("last4") and card.get("token") != "saved":
+        family.saved_card_last4, family.saved_card_brand = card["last4"], card.get("brand", "Card")
+        family.save(update_fields=["saved_card_last4", "saved_card_brand"])
+
+
+def book(request, package_id=None, plan_ref=None):
+    """One page for every mentorship purchase (F-29): the free intro call, buying a plan, booking a call from a
+    plan, and paid film reviews. Prices come from the server, never the form."""
+    plan = None
+    if plan_ref:
+        if not request.user.is_authenticated:
+            return redirect(f"{reverse('accounts:login')}?next={urllib.parse.quote(request.get_full_path())}")
+        plan = get_object_or_404(MentorPlan.objects.select_related("package", "mentor__user"), reference=plan_ref, family__user=request.user)
+        package = plan.package
+    else:
+        package = get_object_or_404(MentorPackage.objects.select_related("mentor__user", "category"), pk=package_id)
+    m = package.mentor
+    if not m.is_public or not (plan or services.bookable(package)):
+        raise Http404
+    gate = _family_gate(request, m.get_absolute_url())
+    if gate:
+        return gate
+    family = request.user.family
+    if plan and not plan.is_usable:
+        messages.info(request, "This plan has no calls left to book." if not plan.calls_left else "This plan can't be used any more.")
+        return redirect("mentorship:plans")
+    mode = "call" if plan else "buy_plan" if package.is_plan else "intro" if package.is_intro else "paid"
+    if mode == "intro" and services.intro_used(family, m):
+        messages.info(request, f"You've already had your free intro call with {m.first_name}. Choose a plan to keep going.")
+        return redirect(m.get_absolute_url() + "#packages")
+    players = list(family.players.filter(is_active=True))
     tz = viewer_tz(request)
-    days = slots.slots_by_day(m, package.duration_minutes, tz, days=21) if package.is_live else {}
+    length = plan.call_minutes if plan else package.duration_minutes
+    pick_time = package.is_live and mode != "buy_plan"
+    days = slots.slots_by_day(m, length, tz, days=21) if pick_time else {}
     errors, alternatives = [], []
     chosen = _parse_slot(request.POST.get("start") or request.GET.get("start"))
     key = request.POST.get("idem") or secrets.token_urlsafe(24)
+    needs_card = mode in ("buy_plan", "paid")
 
     if request.method == "POST":
         player = next((p for p in players if str(p.pk) == request.POST.get("player")), None)
         if not player:
             errors.append("Please choose the player this is for.")
-        if package.is_live and not chosen:
+        if pick_time and not chosen:
             errors.append("Please choose a time.")
+        if pick_time and not request.POST.get("parent_present"):
+            errors.append("Please confirm a parent will be present and able to see the call.")
         if not request.POST.get("accept_policy"):
             errors.append("Please accept the cancellation policy and the mentorship terms.")
         card = None
-        if not errors:
-            if request.POST.get("card_choice") == "saved" and family.saved_card_last4:
-                card = {"token": "saved", "last4": family.saved_card_last4, "brand": family.saved_card_brand}
-            else:
-                try:
-                    card = get_gateway().tokenize(request.POST.get("card_number"), request.POST.get("card_exp"), request.POST.get("card_cvc"))
-                except PaymentError as e:
-                    errors.append(str(e))
+        if not errors and needs_card:
+            try:
+                card = _card_from(request, family)
+            except PaymentError as e:
+                errors.append(str(e))
         if not errors:
             try:
-                b = services.create_booking(
-                    family=family, player=player, package=package, card=card, actor=request.user, start=chosen if package.is_live else None,
-                    goals=request.POST.get("goals", "")[:2000], questions=request.POST.get("questions", "")[:2000], idempotency_key=key,
-                )
+                if mode == "buy_plan":
+                    new_plan = services.buy_plan(family=family, player=player, package=package, card=card, actor=request.user, idempotency_key=key)
+                else:
+                    b = services.create_booking(
+                        family=family, player=player, package=package, card=card, actor=request.user, start=chosen if pick_time else None,
+                        goals=request.POST.get("goals", "")[:2000], questions=request.POST.get("questions", "")[:2000], idempotency_key=key,
+                        plan=plan, parent_present=bool(request.POST.get("parent_present")),
+                    )
             except MentorshipError as e:
                 errors.append(e.message)
                 alternatives = [a.astimezone(safe_zone(tz)) for a in e.alternatives]
                 if "payment didn't go through" in e.message or b_failed(key):
                     key = secrets.token_urlsafe(24)  # a new attempt after a failed payment
             else:
-                if card and card.get("last4") and card.get("token") != "saved":
-                    family.saved_card_last4, family.saved_card_brand = card["last4"], card.get("brand", "Card")
-                    family.save(update_fields=["saved_card_last4", "saved_card_brand"])
+                _remember_card(family, card)
+                if mode == "buy_plan":
+                    messages.success(request, f"Your {new_plan.title} is ready. Your receipt is on its way. Now pick a time for your first call.")
+                    return redirect("mentorship:plan_book", new_plan.reference)
                 if b.status == S.REQUESTED:
-                    messages.success(request, f"Request sent. {m.first_name} has until {services.when_in(b.request_expires_at, tz)} to accept. Your card is held, not charged.")
+                    held = " Your card is held, not charged." if b.payment_status == B.PaymentStatus.AUTHORIZED else ""
+                    messages.success(request, f"Request sent. {m.first_name} has until {services.when_in(b.request_expires_at, tz)} to accept.{held}")
                 else:
-                    messages.success(request, "You're booked! Your confirmation and receipt are on their way to your inbox.")
+                    messages.success(request, "You're booked! Your confirmation is on its way to your inbox.")
                 return redirect(b.get_absolute_url())
 
+    q = direct_split(package.price_cents) if needs_card else None
     return render(request, "mentorship/book.html", {
-        "m": m, "package": package, "players": players, "days": days, "chosen": chosen.astimezone(safe_zone(tz)) if chosen else None,
+        "m": m, "package": package, "plan": plan, "mode": mode, "length": length, "pick_time": pick_time, "needs_card": needs_card,
+        "q": q, "players": players, "days": days, "chosen": chosen.astimezone(safe_zone(tz)) if chosen else None,
         "tz": tz, "tz_label": short_label(tz), "tz_choices": TIMEZONE_CHOICES, "mentor_tz_label": m.tz_label,
         "errors": errors, "alternatives": alternatives, "idem": key, "family": family,
         "test_mode": get_gateway().name == "simulated", "request_mode": m.booking_mode == MentorProfile.BookingMode.REQUEST,
-        "policy": services.cancel_policy_text(_policy_probe(package)), "disclaimer": package.category.disclaimer if package.category else "",
-        "selected_player": request.POST.get("player") or (str(players[0].pk) if len(players) == 1 else ""),
+        "policy": services.cancel_policy_text(_policy_probe(package, plan)), "disclaimer": package.category.disclaimer if package.category else "",
+        "selected_player": request.POST.get("player") or (str(plan.player_id) if plan else str(players[0].pk) if len(players) == 1 else ""),
+        "site": SiteSettings.get(),
     })
+
+
+@role_required("family")
+def my_plans(request):
+    plans = MentorPlan.objects.filter(family=request.user.family).select_related("mentor__user", "player", "package")
+    for p in plans:
+        p.upcoming = p.bookings.filter(status__in=B.ACTIVE).order_by("start")
+    return render(request, "mentorship/plans.html", {"plans": plans, "tz": viewer_tz(request)})
 
 
 def b_failed(key):
@@ -295,8 +356,10 @@ def b_failed(key):
 class _policy_probe:
     """Just enough of a booking for cancel_policy_text() before a booking exists."""
 
-    def __init__(self, package):
+    def __init__(self, package, plan=None):
         self.mentor, self.is_live = package.mentor, package.is_live
+        self.is_intro = package.is_intro
+        self.plan_id = plan.pk if plan else (True if package.is_plan else None)
 
 
 # ---------------------------------------------------------------- booking page and actions

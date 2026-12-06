@@ -1,21 +1,21 @@
 {% load tz %}
 <article class="mentor-card">
   <div class="photo">
-    {% if m.photo %}<img src="{{ m.photo.url }}" alt="" loading="lazy">{% else %}<span class="initials" aria-hidden="true">{{ m.initials }}</span>{% endif %}
+    {% if m.is_anonymous %}<span class="initials" aria-hidden="true">{% include "core/_icon.html" with name="shield" %}</span>{% elif m.photo %}<img src="{{ m.photo.url }}" alt="" loading="lazy">{% else %}<span class="initials" aria-hidden="true">{{ m.initials }}</span>{% endif %}
     <div class="ribbon"><span class="div">{{ m.division_short|default:m.get_division_display }}</span><span class="pos">{{ m.get_position_display }}</span></div>
   </div>
   {% if user.is_family %}
-  <form class="fav" method="post" action="{% url 'mentorship:favorite' m.slug %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
-    <button class="fav-btn{% if m.pk in fav_ids %} is-on{% endif %}" aria-label="{% if m.pk in fav_ids %}Remove {{ m.display_name }} from My Mentors{% else %}Save {{ m.display_name }} to My Mentors{% endif %}">{% if m.pk in fav_ids %}{% include "core/_icon.html" with name="heart-fill" %}{% else %}{% include "core/_icon.html" with name="heart" %}{% endif %}</button></form>
+  <form class="fav" method="post" action="{% url 'mentorship:favorite' m.url_key %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="fav-btn{% if m.pk in fav_ids %} is-on{% endif %}" aria-label="{% if m.pk in fav_ids %}Remove {{ m.listing_name }} from My Mentors{% else %}Save {{ m.listing_name }} to My Mentors{% endif %}">{% if m.pk in fav_ids %}{% include "core/_icon.html" with name="heart-fill" %}{% else %}{% include "core/_icon.html" with name="heart" %}{% endif %}</button></form>
   {% endif %}
   <div class="body">
     <div class="row-between"><span class="status-chip">{{ m.get_playing_status_display }}</span>{% rating_badge m %}</div>
-    <h3><a href="{{ m.get_absolute_url }}">{{ m.display_name }}</a></h3>
-    <div class="school">{{ m.college }} · {{ m.get_division_display }}</div>
-    {% if m.headline %}<div class="small muted">{{ m.headline }}</div>{% endif %}
+    <h3><a href="{{ m.get_absolute_url }}">{{ m.listing_name }}</a></h3>
+    <div class="school">{{ m.school_line }} · {{ m.get_division_display }}</div>
+    {% if m.headline and not m.is_anonymous %}<div class="small muted">{{ m.headline }}</div>{% endif %}
     <ul class="tags">{% for c in m.categories.all|slice:":3" %}<li>{{ c.name }}</li>{% endfor %}</ul>
     <div class="foot">
-      <span class="price">{% if m.min_price_cents %}From <strong>{{ m.min_price_cents|money }}</strong>{% else %}<span class="muted">No packages yet</span>{% endif %}</span>
+      <span class="price">{% if m.min_price_cents %}From <strong>{{ m.min_price_cents|money }}</strong>{% else %}<span class="muted">Not booking yet</span>{% endif %}</span>
       {% if m.next_slot %}{% timezone tz %}<span class="next-slot">{% include "core/_icon.html" with name="clock" %} {{ m.next_slot|date:"D g:i A" }}</span>{% endtimezone %}{% elif m.has_async %}<span class="small muted">Film reviews</span>{% endif %}
     </div>
   </div>

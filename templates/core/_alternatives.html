@@ -1,5 +1,5 @@
 {% if alternatives %}
 <div class="slots mt-1">
-  {% for t in alternatives %}<a class="slot" href="{% url 'bookings:details' coach.slug %}?start={{ t.isoformat|urlencode }}&length={{ length }}&type={{ session_type }}">{{ t|et:"D M j, g:i A" }}</a>{% endfor %}
+  {% for t in alternatives %}<a class="slot" href="{% url 'bookings:details' coach.url_key %}?start={{ t.isoformat|urlencode }}&length={{ length }}&type={{ session_type }}">{{ t|et:"D M j, g:i A" }}</a>{% endfor %}
 </div>
 {% endif %}

@@ -24,6 +24,7 @@ from . import services
 from .forms import AvailabilityRuleForm, BlockedDateForm, MentorProfileForm, MentorSettingsForm, PackageForm
 from .models import MentorAvailabilityRule, MentorBlockedDate, MentorPackage, MentorProfile, MentorReview, MentorshipBooking
 from .pricing import quote
+from compliance.services import athlete_for
 
 B = MentorshipBooking
 S = MentorshipBooking.Status
@@ -49,30 +50,35 @@ def mentor_required(view):
 
 
 def setup_steps(m):
-    pk = set(m.packages.filter(is_active=True).values_list("kind", flat=True))
     return [
         ("Add a profile picture and bio", bool(m.photo and len(m.bio) >= 80), reverse("mentorship:mentor_profile")),
-        ("Create your 30-minute session", "live_30" in pk, reverse("mentorship:mentor_services")),
-        ("Create your 60-minute session", "live_60" in pk, reverse("mentorship:mentor_services")),
+        ("Finish your safety screening (ID, background check, references, training, code of conduct)",
+         athlete_for(m.user).screening_complete, reverse("compliance:screening")),
         ("Set your weekly availability", m.availability_rules.exists(), reverse("mentorship:mentor_calendar")),
         ("Add your video meeting link", bool(m.meeting_link), reverse("mentorship:mentor_calendar") + "#settings"),
-        ("Connect your payout account", m.can_be_paid, reverse("mentorship:mentor_earnings")),
+        ("Connect your Stripe account", m.can_be_paid, reverse("mentorship:mentor_earnings")),
         ("Get approved by ConnectMyCoach", m.status == MentorProfile.Status.APPROVED, ""),
     ]
 
 
 def _money(m):
-    paid = m.bookings.filter(payment_status__in=B.PAID_STATES + ["refunded"])
-    agg = paid.aggregate(gross=Sum("price_cents"), commission=Sum("commission_cents"), earn=Sum("mentor_earnings_cents"),
-                         refunds=Sum("refunded_cents"), mref=Sum("mentor_refunded_cents"), cref=Sum("commission_refunded_cents"),
-                         fees=Sum("processing_fee_cents"))
+    """Mentorship money on the player's own Stripe account, from the shared ledger (direct charges, Dec 6)."""
+    TX = PaymentTransaction.Kind
+    rows = PaymentTransaction.objects.filter(mentor=m).filter(Q(mentorship_booking__isnull=False) | Q(mentor_plan__isnull=False))
+    agg = rows.aggregate(
+        gross=Sum("amount_cents", filter=Q(kind=TX.CHARGE)), refunds=Sum("amount_cents", filter=Q(kind=TX.REFUND)),
+        fee=Sum("fee_cents", filter=Q(kind=TX.CHARGE)), fee_back=Sum("fee_cents", filter=Q(kind=TX.REFUND)),
+        fees=Sum("processing_fee_cents", filter=Q(kind=TX.CHARGE)),
+        net=Sum("player_cents", filter=Q(kind__in=[TX.CHARGE, TX.REFUND, TX.PLATFORM_PAYMENT])),
+        intro=Sum("amount_cents", filter=Q(kind=TX.PLATFORM_PAYMENT)),
+    )
     a = {k: v or 0 for k, v in agg.items()}
-    pending = sum(b.mentor_net_cents for b in m.bookings.filter(payout_status__in=[PO.PENDING, PO.ON_HOLD]))
-    upcoming = sum(b.mentor_net_cents for b in m.bookings.filter(payout_status=PO.NOT_DUE, payment_status__in=B.PAID_STATES))
-    paid_out = (m.bookings.aggregate(s=Sum("paid_out_cents"))["s"] or 0) - (m.bookings.aggregate(s=Sum("payout_reversed_cents"))["s"] or 0)
+    held = m.bookings.filter(payment_status=B.PaymentStatus.AUTHORIZED)
     return {
-        "gross": a["gross"], "refunds": a["refunds"], "commission": a["commission"] - a["cref"], "fees": a["fees"],
-        "net": a["earn"] - a["mref"], "pending": pending, "not_due": upcoming, "paid_out": paid_out,
+        "gross": a["gross"], "refunds": a["refunds"], "commission": a["fee"] - a["fee_back"], "fees": a["fees"],
+        "net": a["net"], "intro": a["intro"], "held": sum(b.price_cents for b in held),
+        "credit": athlete_for(m.user).processing_credit_cents,
+        "calls_owed": sum(p.calls_left for p in m.plans.filter(status="active")),
     }
 
 
@@ -108,37 +114,26 @@ def profile_edit(request):
 def services_list(request):
     m = request.mentor
     site = SiteSettings.get()
+    services.sync_catalog(m, site)
     packages = list(m.packages.select_related("category").order_by("order", "kind", "price_cents"))
     for p in packages:
-        p.q = quote(p, site)
-    return render(request, "mentorship/mentor/services.html", {"m": m, "packages": packages, "site": site,
-                                                               "has30": any(p.kind == "live_30" for p in packages),
-                                                               "has60": any(p.kind == "live_60" for p in packages)})
+        p.q = quote(p, site) if p.price_cents else None
+    return render(request, "mentorship/mentor/services.html", {
+        "m": m, "site": site,
+        "platform": [p for p in packages if p.kind in MentorPackage.PLATFORM_KINDS and p.is_active],
+        "reviews": [p for p in packages if p.kind == MentorPackage.Kind.SPECIALIZED and p.format == "async"],
+        "retired": [p for p in packages if p.kind in ("live_30", "live_60") or (p.kind == "specialized" and p.format == "live")],
+    })
 
 
 TEMPLATES = {
-    "live_30": dict(kind="live_30", title="30-Minute Mentorship Session", format="live", duration_minutes=30, price="35",
-                    description="One-on-one video meeting focused on your goals: one main topic, with time for your questions and personalized feedback.",
-                    deliverables="30-minute one-on-one video call\nFocused discussion on one mentorship topic\nPersonalized feedback and next steps"),
-    "live_60": dict(kind="live_60", title="60-Minute Mentorship Session", format="live", duration_minutes=60, price="60",
-                    description="Extended one-on-one mentorship with a more detailed evaluation, several topics, and in-depth tactical, recruiting or career discussion.",
-                    deliverables="60-minute one-on-one video call\nMore detailed player evaluation\nMultiple mentorship topics\nPersonalized development recommendations"),
-    "recruiting": dict(kind="specialized", title="College Recruiting Consultation", format="live", duration_minutes=60, price="90",
-                       description="Timelines, divisions, emails to college coaches and building a target school list that matches your level and goals.",
-                       deliverables="60-minute video call\nRecruiting timeline for your grad year\nTarget school list framework\nEmail template feedback"),
-    "full_game": dict(kind="specialized", title="Full-Game Film Analysis", format="async", turnaround_days=5, price="120",
+    "full_game": dict(title="Full-Game Film Analysis", turnaround_days=5, price="120",
                       description="Send a full game. I'll break down your positioning, decisions, off-the-ball movement and what you could have done differently.",
                       deliverables="Written breakdown with timestamps\nStrengths and areas to improve\nTactical recommendations\nOptional video or audio walkthrough"),
-    "highlight": dict(kind="specialized", title="Highlight Film Review", format="async", turnaround_days=3, price="75",
+    "highlight": dict(title="Highlight Film Review", turnaround_days=3, price="75",
                       description="How will a college coach see your highlight video? Clip selection, structure, first impression, length and pacing.",
                       deliverables="Timestamped notes on every clip\nRecommended order and length\nWhat to cut and what to add"),
-    "development": dict(kind="specialized", title="Player Development Consultation", format="live", duration_minutes=45, price="70",
-                        description="A personalized training plan for your position, experience and goals: technical, physical and tactical.",
-                        deliverables="45-minute video call\nWritten 4-week training plan\nPosition-specific drills"),
-    "qa": dict(kind="specialized", title="College Soccer Q&A", format="live", duration_minutes=30, price="40",
-               description="Ask anything about life as a college soccer player: schedules, academics, team culture, playing time.",
-               deliverables="30-minute video call\nHonest answers from someone who's lived it"),
-    "evaluation": dict(kind="specialized", title="Complete Player Evaluation", format="async", turnaround_days=7, price="150",
+    "evaluation": dict(title="Complete Player Evaluation", turnaround_days=7, price="150",
                        description="Send game and training footage. I'll evaluate every part of your game and give you a development plan.",
                        deliverables="Full written evaluation\nTimestamped game notes\nPriority development areas\n6-week action plan"),
 }
@@ -147,13 +142,15 @@ TEMPLATES = {
 @mentor_required
 def package_edit(request, pk=None):
     m = request.mentor
-    pkg = get_object_or_404(MentorPackage, pk=pk, mentor=m) if pk else None
+    pkg = get_object_or_404(MentorPackage, pk=pk, mentor=m, kind=MentorPackage.Kind.SPECIALIZED, format="async") if pk else None
+    if not SiteSettings.get().mentor_film_reviews_enabled:
+        messages.info(request, "Film reviews are switched off on ConnectMyCoach right now. Families book your calls through the intro call and plans.")
+        return redirect("mentorship:mentor_services")
     initial = {}
     if not pkg and request.GET.get("template") in TEMPLATES:
         initial = dict(TEMPLATES[request.GET["template"]])
         from .models import MentorshipCategory
-        cat = {"recruiting": "college-pathway", "full_game": "in-game-breakdown", "highlight": "highlight-film",
-               "development": "training-development", "qa": "college-lifestyle", "evaluation": "in-game-breakdown"}.get(request.GET["template"])
+        cat = {"full_game": "in-game-breakdown", "highlight": "highlight-film", "evaluation": "in-game-breakdown"}.get(request.GET["template"])
         if cat:
             initial["category"] = MentorshipCategory.objects.filter(slug=cat).first()
     form = PackageForm(request.POST or None, instance=pkg, mentor=m, initial=initial)
@@ -170,7 +167,7 @@ def package_edit(request, pk=None):
 @mentor_required
 @require_POST
 def package_toggle(request, pk):
-    pkg = get_object_or_404(MentorPackage, pk=pk, mentor=request.mentor)
+    pkg = get_object_or_404(MentorPackage, pk=pk, mentor=request.mentor, kind=MentorPackage.Kind.SPECIALIZED, format="async")
     pkg.is_active = not pkg.is_active
     pkg.save(update_fields=["is_active", "updated_at"])
     services.refresh_stats(request.mentor)
@@ -247,23 +244,24 @@ def submissions(request):
 @mentor_required
 def earnings(request):
     m = request.mentor
-    # Only money that moved to or from the mentor: never the family's card details.
-    txns = PaymentTransaction.objects.filter(
-        mentor=m, kind__in=[PaymentTransaction.Kind.TRANSFER, PaymentTransaction.Kind.TRANSFER_REVERSAL],
-    ).select_related("mentorship_booking").order_by("-created_at")[:200]
-    payouts = m.bookings.filter(Q(payout_status__in=[PO.PENDING, PO.ON_HOLD, PO.PAID, PO.NOT_DUE]) & Q(payment_status__in=B.PAID_STATES + ["refunded"])) \
-        .select_related("player").order_by("-created_at")[:100]
+    # Only money that moved on the mentor's own Stripe account: never the family's card details.
+    txns = (PaymentTransaction.objects.filter(mentor=m).filter(Q(mentorship_booking__isnull=False) | Q(mentor_plan__isnull=False))
+            .exclude(kind__in=[PaymentTransaction.Kind.AUTHORIZATION, PaymentTransaction.Kind.VOID])
+            .select_related("mentorship_booking__player", "mentor_plan__player", "family__user").order_by("-created_at")[:200])
+    athlete = athlete_for(m.user)
     return render(request, "mentorship/mentor/earnings.html", {
-        "m": m, "money": _money(m), "txns": txns, "payouts": payouts, "site": SiteSettings.get(),
-        "gateway_test": get_gateway().name == "simulated",
+        "m": m, "money": _money(m), "txns": txns, "site": SiteSettings.get(), "athlete": athlete,
+        "plans": m.plans.select_related("player", "family__user")[:50], "gateway_test": get_gateway().name == "simulated",
     })
 
 
 @mentor_required
 @require_POST
 def connect_payouts(request):
-    services.connect_payouts(request.mentor, request.user)
-    messages.success(request, "Payout account connected. Completed bookings are paid out automatically after the hold period.")
+    link = services.connect_payouts(request.mentor, request.user)
+    if link:
+        return redirect(link)
+    messages.success(request, "Stripe account connected. Payments now go straight to your account when families pay.")
     return redirect("mentorship:mentor_earnings")
 
 

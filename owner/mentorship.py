@@ -23,8 +23,8 @@ from core.models import Founder, SiteSettings, StoryItem, StorySection
 from core.templatetags.cmc import money
 from mentorship import services
 from mentorship.forms import CategoryForm, CommissionForm, OwnerMentorForm
-from mentorship.models import MentorCredential, MentorProfile, MentorReview, MentorshipBooking, MentorshipCategory
-from mentorship.pricing import split
+from mentorship.models import MentorCredential, MentorPlan, MentorProfile, MentorReview, MentorshipBooking, MentorshipCategory
+from mentorship.pricing import direct_split
 from mentorship.services import MentorshipError
 from mentorship.views import _serve_private
 
@@ -63,23 +63,23 @@ def _month_starts(n):
 
 
 def money_between(start=None, end=None):
-    """Mentorship money from the ledger, so it always matches what the payment provider moved."""
-    tx = PaymentTransaction.objects.filter(mentorship_booking__isnull=False)
+    """Mentorship money from the ledger, so it always matches what moved on the mentors' Stripe accounts."""
+    tx = PaymentTransaction.objects.filter(Q(mentorship_booking__isnull=False) | Q(mentor_plan__isnull=False))
     if start:
         tx = tx.filter(created_at__gte=start)
     if end:
         tx = tx.filter(created_at__lt=end)
-    charges = tx.filter(kind=TX.CHARGE).aggregate(gross=Sum("amount_cents"), commission=Sum("fee_cents"), fees=Sum("processing_fee_cents"), n=Count("id"))
-    refunds = tx.filter(kind=TX.REFUND).aggregate(total=Sum("amount_cents"), commission=Sum("fee_cents"))
-    payouts = tx.filter(kind=TX.TRANSFER).aggregate(s=Sum("amount_cents"))["s"] or 0
-    reversals = tx.filter(kind=TX.TRANSFER_REVERSAL).aggregate(s=Sum("amount_cents"))["s"] or 0
+    charges = tx.filter(kind=TX.CHARGE).aggregate(gross=Sum("amount_cents"), commission=Sum("fee_cents"), fees=Sum("processing_fee_cents"),
+                                                  mentor=Sum("player_cents"), n=Count("id"))
+    refunds = tx.filter(kind=TX.REFUND).aggregate(total=Sum("amount_cents"), commission=Sum("fee_cents"), mentor=Sum("player_cents"))
+    intro = tx.filter(kind=TX.PLATFORM_PAYMENT).aggregate(s=Sum("amount_cents"))["s"] or 0
     gross, refunded = charges["gross"] or 0, refunds["total"] or 0
     commission = (charges["commission"] or 0) - (refunds["commission"] or 0)
-    fees = charges["fees"] or 0
     return {
         "gross": gross, "refunds": refunded, "net_sales": gross - refunded, "commission": commission,
-        "mentor_earnings": gross - refunded - commission, "fees": fees, "platform_net": commission - fees,
-        "payouts": payouts - reversals, "count": charges["n"] or 0, "avg": int((gross / charges["n"]) if charges["n"] else 0),
+        "mentor_earnings": (charges["mentor"] or 0) + (refunds["mentor"] or 0), "fees": charges["fees"] or 0,
+        "intro_paid": intro, "platform_net": commission - intro,
+        "count": charges["n"] or 0, "avg": int((gross / charges["n"]) if charges["n"] else 0),
     }
 
 
@@ -90,8 +90,10 @@ def overview(request):
     if request.method == "POST" and form.is_valid():
         old = SiteSettings.get().mentor_commission_pct
         form.save()
+        services.sync_all_catalogs()
         audit(request, "Changed mentorship settings", site, details=f"commission {old}% -> {form.instance.mentor_commission_pct}%; " + ", ".join(form.changed_data))
-        messages.success(request, f"Saved. New bookings use a {form.instance.mentor_commission_pct.normalize()}% commission; existing bookings keep their rate.")
+        messages.success(request, f"Saved. New purchases use a {form.instance.mentor_commission_pct.normalize()}% platform fee and the plan settings above; "
+                                  "plans and bookings already paid keep theirs.")
         return redirect(request.path)
     months = []
     for start, end in _month_starts(12):
@@ -100,7 +102,7 @@ def overview(request):
         row["sessions"] = B.objects.filter(confirmed_at__gte=start, confirmed_at__lt=end).count()
         months.append(row)
     table = list(months)  # skip the empty months before the first sale
-    while len(table) > 2 and not any(table[-1][k] for k in ("sessions", "gross", "refunds", "payouts")):
+    while len(table) > 2 and not any(table[-1][k] for k in ("sessions", "gross", "refunds", "intro_paid")):
         table.pop()
     total = money_between()
     paid = B.objects.filter(payment_status__in=[PS.PAID, PS.PARTIALLY_REFUNDED, PS.REFUNDED])
@@ -112,11 +114,16 @@ def overview(request):
         "refunded": B.objects.filter(payment_status__in=[PS.REFUNDED, PS.PARTIALLY_REFUNDED]).count(),
         "disputed": B.objects.filter(dispute_status="open").count(),
     }
-    pending_payouts = sum(b.mentor_net_cents for b in B.objects.filter(payout_status__in=["pending", "on_hold", "not_due"], payment_status__in=B.PAID_STATES))
-    example = [(pct, *split(10000, pct)) for pct in sorted({Decimal(25), Decimal(30), Decimal(site.mentor_commission_pct)})]
+    calls_owed = sum(p.calls_left for p in MentorPlan.objects.filter(status=MentorPlan.Status.ACTIVE))
+    example = []
+    for n, price in ((site.mentor_plan_small_calls, site.mentor_plan_small_price_cents), (site.mentor_plan_large_calls, site.mentor_plan_large_price_cents)):
+        d = direct_split(price, site)
+        example.append({"calls": n, "price": price, "fee": d["platform_fee_cents"], "processing": d["processing_fee_cents"],
+                        "mentor": d["mentor_net_cents"], "per_call": d["mentor_net_cents"] // n if n else 0})
     return render(request, "owner/mentorship/overview.html", {
         "form": form, "months": table, "total": total, "this_month": months[0], "last_month": months[1],
-        "popular_cats": popular_cats, "popular_pkgs": popular_pkgs, "states": states, "pending_payouts": pending_payouts,
+        "popular_cats": popular_cats, "popular_pkgs": popular_pkgs, "states": states, "calls_owed": calls_owed,
+        "plans_sold": MentorPlan.objects.count(),
         "applications": MentorProfile.objects.filter(status=MentorProfile.Status.PENDING).count(),
         "mentors_live": MentorProfile.objects.filter(status=MentorProfile.Status.APPROVED).count(),
         "sessions_booked": B.objects.filter(confirmed_at__isnull=False).count(), "example": example, "site": site,
@@ -264,25 +271,22 @@ def booking(request, reference):
                     raise MentorshipError("Enter a refund amount.")
                 services.owner_refund(b, request.user, amount, note)
                 audit(request, "Refunded mentorship booking", b, details=f"{money(amount)} {note}", subject_user=b.family.user)
-                messages.success(request, f"Refunded {money(amount)}. Mentor earnings and platform commission were adjusted.")
+                messages.success(request, f"Refunded {money(amount)} from the mentor's Stripe balance; the platform's share of its fee was returned.")
             elif act == "cancel":
                 amount = _cents(request.POST.get("amount"))
-                _, refunded = services.cancel_booking(b, request.user, reason=note or "Cancelled by ConnectMyCoach", refund_cents=None if amount < 0 else amount)
+                raw = (request.POST.get("amount") or "").strip()
+                _, refunded = services.cancel_booking(b, request.user, reason=note or "Cancelled by ConnectMyCoach",
+                                                      refund_cents=None if not raw or amount < 0 else amount,
+                                                      return_call=bool(request.POST.get("return_call")) if b.plan_id else None)
                 audit(request, "Cancelled mentorship booking", b, details=f"refund {money(refunded)} {note}", subject_user=b.family.user)
                 messages.success(request, f"Cancelled. Refunded {money(refunded)}.")
             elif act == "resolve":
                 amount = max(_cents(request.POST.get("amount") or 0), 0)
                 if not note:
                     raise MentorshipError("Write a short resolution note. Both sides will see it.")
-                services.resolve_dispute(b, request.user, amount, note)
+                services.resolve_dispute(b, request.user, amount, note, return_call=bool(request.POST.get("return_call")))
                 audit(request, "Resolved mentorship dispute", b, details=f"refund {money(amount)} {note}", subject_user=b.family.user)
                 messages.success(request, "Resolved. Both sides have been told.")
-            elif act == "pay-now":
-                if services.pay_mentor(b):
-                    audit(request, "Released mentor payout", b)
-                    messages.success(request, "Payout sent.")
-                else:
-                    messages.error(request, "Not payable yet: it must be completed, past the hold, with no open problem, and the mentor needs a payout account.")
             else:
                 raise Http404
         except MentorshipError as e:
@@ -298,19 +302,61 @@ def booking(request, reference):
 
 @owner_required
 def transactions(request):
-    qs = PaymentTransaction.objects.filter(mentorship_booking__isnull=False).select_related("mentorship_booking", "mentor__user", "family__user").order_by("-created_at")
+    qs = (PaymentTransaction.objects.filter(Q(mentorship_booking__isnull=False) | Q(mentor_plan__isnull=False))
+          .select_related("mentorship_booking", "mentor_plan", "mentor__user", "family__user").order_by("-created_at"))
     return listing(
         request, title="Mentorship transactions", qs=qs, csv_name="mentorship-transactions",
-        search=["mentorship_booking__reference", "processor_ref", "note", "mentor__user__last_name", "family__user__last_name"],
-        filters=[{"name": "kind", "label": "Type", "lookup": "kind", "choices": [(k, l) for k, l in TX.choices if k in ("charge", "authorization", "void", "refund", "transfer", "transfer_reversal")]}],
-        date_field="created_at", row_link=lambda t: reverse("owner:mentorship_booking", args=[t.mentorship_booking.reference]),
-        intro="Every mentorship money movement from the payment ledger. Commission and card processing fees are separate columns.",
-        columns=[Col("When (ET)", lambda t: _local(t.created_at, "%Y-%m-%d %H:%M:%S")), Col("Booking", lambda t: t.mentorship_booking.reference),
+        search=["mentorship_booking__reference", "mentor_plan__reference", "processor_ref", "note", "mentor__user__last_name", "family__user__last_name"],
+        filters=[{"name": "kind", "label": "Type", "lookup": "kind", "choices": [(k, l) for k, l in TX.choices if k in ("charge", "authorization", "void", "refund", "processing_credit", "platform_payment", "transfer", "transfer_reversal")]}],
+        date_field="created_at", row_link=lambda t: reverse("owner:mentorship_booking", args=[t.mentorship_booking.reference]) if t.mentorship_booking else reverse("owner:mentor_plan", args=[t.mentor_plan.reference]),
+        intro="Every mentorship money movement on the mentors' Stripe accounts. Platform fee, Stripe processing and the mentor's share are separate columns.",
+        columns=[Col("When (ET)", lambda t: _local(t.created_at, "%Y-%m-%d %H:%M:%S")), Col("Booking or plan", lambda t: t.mentorship_booking.reference if t.mentorship_booking else t.mentor_plan.reference),
                  Col("Type", lambda t: t.get_kind_display()), Col("Amount", lambda t: money(t.amount_cents)),
-                 Col("Commission", lambda t: money(t.fee_cents) if t.fee_cents else ""), Col("Processing fee", lambda t: money(t.processing_fee_cents) if t.processing_fee_cents else ""),
+                 Col("Platform fee", lambda t: money(t.fee_cents) if t.fee_cents else ""), Col("Processing", lambda t: money(t.processing_fee_cents) if t.processing_fee_cents else ""),
+                 Col("To mentor", lambda t: money(t.player_cents) if t.player_cents else ""),
                  Col("Mentor", lambda t: t.mentor.display_name if t.mentor else ""), Col("Family", lambda t: t.family.user.get_full_name() if t.family else ""),
                  Col("Processor ref", "processor_ref"), Col("Note", "note")],
     )
+
+
+# ---------------------------------------------------------------- plans (F-29)
+
+@owner_required
+def plans(request):
+    qs = MentorPlan.objects.select_related("mentor__user", "family__user", "player").order_by("-created_at")
+    return listing(
+        request, title="Mentorship plans", qs=qs, csv_name="mentorship-plans",
+        search=["reference", "mentor__user__last_name", "family__user__last_name", "player__first_name"],
+        filters=[{"name": "status", "label": "Status", "lookup": "status", "choices": MentorPlan.Status.choices}],
+        date_field="created_at", row_link=lambda p: reverse("owner:mentor_plan", args=[p.reference]),
+        intro="Plans of calls bought up front with one direct charge on the mentor's Stripe account. Unused calls can be refunded.",
+        columns=[Col("Plan", "reference"), Col("Bought (ET)", lambda p: _local(p.created_at, "%Y-%m-%d")), Col("Title", "title"),
+                 Col("Mentor", lambda p: p.mentor.display_name), Col("Family", lambda p: p.family.user.get_full_name()),
+                 Col("Player", lambda p: p.player.first_name), Col("Price", lambda p: money(p.price_cents)),
+                 Col("Calls left", lambda p: f"{p.calls_left} of {p.calls_total}"), Col("Refunded", lambda p: money(p.refunded_cents) if p.refunded_cents else ""),
+                 Col("Status", lambda p: p.get_status_display()), Col("Use by", lambda p: _local(p.expires_at, "%Y-%m-%d"))],
+    )
+
+
+@owner_required
+def plan(request, reference):
+    p = get_object_or_404(MentorPlan.objects.select_related("mentor__user", "family__user", "player", "package"), reference=reference)
+    if request.method == "POST" and request.POST.get("action") == "refund":
+        note = request.POST.get("note", "").strip()
+        try:
+            amount = services.refund_plan(p, request.user, note)
+        except MentorshipError as e:
+            messages.error(request, e.message)
+        else:
+            audit(request, "Refunded unused plan calls", p, details=f"{money(amount)} {note}", subject_user=p.family.user)
+            messages.success(request, f"Refunded {money(amount)} for the unused calls.")
+        return redirect(request.path)
+    audit(request, "Viewed mentorship plan", p)
+    return render(request, "owner/mentorship/plan.html", {
+        "p": p, "bookings": p.bookings.select_related("player").order_by("start"),
+        "txns": p.transactions.order_by("created_at"), "refund_amount": services.plan_refund_amount(p),
+        "upcoming": p.bookings.filter(status__in=B.ACTIVE).exists(),
+    })
 
 
 # ---------------------------------------------------------------- categories

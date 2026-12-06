@@ -14,6 +14,8 @@ urlpatterns = [
     path("mentorship/apply/", views.apply, name="apply"),
     # Booking
     path("mentorship/book/<int:package_id>/", views.book, name="book"),
+    path("mentorship/plans/", views.my_plans, name="plans"),
+    path("mentorship/plans/<str:plan_ref>/book/", views.book, name="plan_book"),
     path("mentorship/bookings/<str:reference>/", views.booking, name="booking"),
     path("mentorship/bookings/<str:reference>/reschedule/", views.reschedule, name="reschedule"),
     path("mentorship/bookings/<str:reference>/feedback/", views.feedback_edit, name="feedback_edit"),

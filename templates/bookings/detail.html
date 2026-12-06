@@ -4,7 +4,7 @@
 <div class="container section">
   {% if role != "owner" %}{% include "core/_account_nav.html" %}{% else %}<p><a href="{% url 'owner:booking' b.pk %}">← Owner view of this booking</a></p>{% endif %}
   <div class="layout-side"><div>
-    <div class="row-between"><h1 class="mb-0">{% if role == "coach" %}Session with {{ b.players_label }}{% else %}Training with {{ b.coach.public_name }}{% endif %}</h1><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></div>
+    <div class="row-between"><h1 class="mb-0">{% if role == "coach" %}Session with {{ b.players_label }}{% else %}Training with {{ b.coach.user.get_full_name }}{% endif %}</h1><span class="badge badge-{{ b.status_tone }}">{{ b.get_status_display }}</span></div>
     <p class="muted mt-1">Booking #{{ b.pk }}</p>
 
     {% if pending %}<div class="alert alert-info"><strong>{% if pending.proposed_by == user %}You proposed{% else %}{{ pending.proposed_by.public_name }} proposed{% endif %} moving this session to {{ pending.new_start|et }}.</strong>
@@ -13,7 +13,7 @@
     <div class="card mt-2"><dl class="kv">
       <dt>When</dt><dd>{{ b.start|et:"l, F j, Y" }}<br>{{ b.start|et:"g:i A" }} to {{ b.end|et:"g:i A" }} ET ({{ b.length_minutes }} min)</dd>
       <dt>Where</dt><dd>{{ b.location_label }}</dd>
-      <dt>Coach</dt><dd><a href="{{ b.coach.get_absolute_url }}">{{ b.coach.public_name }}</a>, {{ b.coach.university }}</dd>
+      <dt>Coach</dt><dd><a href="{{ b.coach.get_absolute_url }}">{{ b.coach.user.get_full_name }}</a>, {{ b.coach.university }}{% if b.coach.is_anonymous %}<div class="small muted">Shown publicly as “{{ b.coach.listing_name }}”. Please keep their name and school private.</div>{% endif %}</dd>
       <dt>Player</dt><dd>{% if role == "family" or role == "owner" %}{{ b.player }}{% if b.second_player %} and {{ b.second_player }}{% endif %}{% else %}{{ b.players_label }}{% endif %} · {{ b.player.age_group }} · {{ b.player.get_level_display }} · {{ b.player.get_position_display }}</dd>
       <dt>Session</dt><dd>{{ b.get_session_type_display }}</dd>
       {% if b.note %}<dt>Note</dt><dd class="pre">{{ b.note }}</dd>{% endif %}
@@ -70,14 +70,18 @@
 
   <aside class="stack">
     {% if gcal_link %}<div class="card"><h3>Add to calendar</h3><div class="row"><a class="btn btn-ghost" href="{{ gcal_link }}" target="_blank" rel="noopener">Google</a><a class="btn btn-ghost" href="{% url 'bookings:ics' b.pk %}">Apple</a><a class="btn btn-ghost" href="{{ outlook_link }}" target="_blank" rel="noopener">Outlook</a></div></div>{% endif %}
-    {% if role != "owner" %}<div class="card"><h3>Questions?</h3><a class="btn btn-outline btn-block" href="{% if role == 'family' %}{% url 'messaging:start' b.coach.slug %}{% else %}{% url 'messaging:inbox' %}{% endif %}">Message {% if role == "family" %}{{ b.coach.first_name }}{% else %}the family{% endif %}</a></div>{% endif %}
+    {% if role != "owner" %}<div class="card"><h3>Questions?</h3><a class="btn btn-outline btn-block" href="{% if role == 'family' %}{% url 'messaging:start' b.coach.url_key %}{% else %}{% url 'messaging:inbox' %}{% endif %}">Message {% if role == "family" %}{{ b.coach.first_name }}{% else %}the family{% endif %}</a></div>{% endif %}
     <div class="card"><h3>Payment</h3><table class="price-lines">
-      {% if role == "coach" %}<tr><td>Your share</td><td>{{ b.coach_share_cents|money }}</td></tr><tr><td>Status</td><td>{% if b.paid_out_at %}Paid {{ b.paid_out_at|et:"M j" }}{% elif b.payout_hold_until %}Releases {{ b.payout_hold_until|et:"M j, g:i A" }}{% else %}After completion{% endif %}</td></tr>
+      {% if role == "coach" %}
+        {% if b.package %}<tr><td>Paid with the family's pack</td><td>#{{ b.package_id }}</td></tr><tr><td>Your share</td><td>{{ b.price_cents|money }}</td></tr><tr><td colspan="2" class="small muted">Paid to your Stripe account when the pack was bought.</td></tr>
+        {% else %}<tr><td>Your rate</td><td>{{ b.price_cents|money }}</td></tr>
+        <tr><td>Paid to your Stripe account</td><td>{% if b.status == "requested" %}When you accept{% elif b.charged_cents %}{{ b.coach_share_cents|money }}{% else %}Nothing{% endif %}</td></tr>
+        {% if b.refunded_cents %}<tr><td>Refunded to the family</td><td>{{ b.refunded_cents|money }}</td></tr>{% endif %}{% endif %}
       {% else %}
-        {% if b.package %}<tr><td>Paid with package</td><td>#{{ b.package_id }}</td></tr>{% else %}
-        <tr><td>Session</td><td>{{ b.price_cents|money }}</td></tr>{% if b.family_fee_cents %}<tr><td>Booking fee</td><td>{{ b.family_fee_cents|money }}</td></tr>{% endif %}
-        {% if b.credit_applied_cents %}<tr><td>Credit used</td><td>-{{ b.credit_applied_cents|money }}</td></tr>{% endif %}
-        <tr class="total"><td>{% if b.status == "requested" %}Card hold{% else %}Charged{% endif %}</td><td>{% if b.status == "requested" %}{{ b.total_cents|money }}{% else %}{{ b.charged_cents|money }}{% endif %}</td></tr>
+        {% if b.package %}<tr><td>Paid with package</td><td>#{{ b.package_id }}</td></tr>{% elif b.status == "requested" %}
+        <tr class="total"><td>Card hold</td><td>{{ b.total_cents|money }}</td></tr><tr><td colspan="2" class="small muted">Charged only if {{ b.coach.first_name }} accepts.</td></tr>{% else %}
+        {% for label, cents in b.receipt_lines %}<tr><td>{{ label }}</td><td>{{ cents|money }}</td></tr>{% endfor %}
+        <tr class="total"><td>Charged</td><td>{{ b.charged_cents|money }}</td></tr>
         {% if b.refunded_cents %}<tr><td>Refunded</td><td>{{ b.refunded_cents|money }}</td></tr>{% endif %}{% endif %}
       {% endif %}</table></div>
     <div class="card policy small"><strong>Cancellation policy:</strong> free up to {{ site.free_cancel_hours }} hours before; later cancellations and no-shows aren't refunded; coach cancellations are always refunded. <a href="{% url 'core:legal' 'cancellation-policy' %}">Full policy</a></div>

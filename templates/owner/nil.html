@@ -1,0 +1,19 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}NIL reports{% endblock %}
+{% block owner %}
+<h1>NIL reports (F-31)</h1>
+<p class="muted">A flag is raised when one family's payments to one player reach the threshold, or when a single package at or above it is bought. The player must report to NIL Go within the set number of business days; they're emailed when it's raised and can record the NIL Go confirmation themselves.</p>
+<nav class="tabs mb-2" aria-label="Filter">{% for v, label in statuses %}<a href="?status={{ v }}" class="{% if status == v %}is-active{% endif %}">{{ label }}</a>{% endfor %}<a href="?status=all" class="{% if status == 'all' %}is-active{% endif %}">All</a></nav>
+<div class="table-wrap"><table class="table"><thead><tr><th>Player</th><th>Family</th><th>Reason</th><th class="num">Amount</th><th>Raised</th><th>Due</th><th>Status</th><th>Action</th></tr></thead><tbody>
+{% for f in flags %}<tr>
+  <td><a href="{{ f.athlete.get_owner_url }}">{{ f.athlete }}</a></td><td><a href="{% url 'owner:family' f.family.pk %}">{{ f.family.user.get_full_name }}</a></td>
+  <td>{{ f.get_reason_display }}<div class="small muted">{{ f.source }}</div></td><td class="num">{{ f.total_cents|money }}</td>
+  <td>{{ f.triggered_at|et:"M j, Y" }}</td><td>{{ f.due_on|date:"M j, Y" }}{% if f.is_overdue %} <span class="badge badge-bad">Overdue</span>{% endif %}</td>
+  <td>{{ f.get_status_display }}{% if f.report_ref %}<div class="small muted">{{ f.report_ref }} · {{ f.reported_on|date:"M j" }}</div>{% endif %}{% if f.notes %}<div class="small muted">{{ f.notes|linebreaksbr }}</div>{% endif %}</td>
+  <td>{% if f.status == "open" %}<form method="post" class="stack" style="gap:6px">{% csrf_token %}<input type="hidden" name="flag" value="{{ f.pk }}">
+      <label class="sr-only" for="ref{{ f.pk }}">NIL Go confirmation</label><input id="ref{{ f.pk }}" type="text" name="report_ref" placeholder="NIL Go confirmation">
+      <label class="sr-only" for="note{{ f.pk }}">Note</label><input id="note{{ f.pk }}" type="text" name="note" placeholder="Note">
+      <div class="row"><button class="btn btn-sm" name="action" value="reported">Reported</button><button class="btn btn-sm btn-ghost" name="action" value="dismiss">Dismiss</button></div></form>
+    {% else %}<form method="post">{% csrf_token %}<input type="hidden" name="flag" value="{{ f.pk }}"><button class="btn btn-sm btn-ghost" name="action" value="reopen">Reopen</button></form>{% endif %}</td>
+</tr>{% empty %}<tr><td colspan="8" class="muted">Nothing here.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

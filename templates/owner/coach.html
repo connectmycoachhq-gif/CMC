@@ -25,14 +25,18 @@
       <div class="row"><button class="btn btn-outline" name="action" value="needs_info">Ask for more info</button><button class="btn btn-ghost" name="action" value="reject" data-confirm="Reject this application?">Reject</button></div></form>{% endif %}
     {% if c.status == "approved" %}<details class="panel mt-2"><summary>Suspend this coach</summary><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="suspend"><p class="small">Hides the profile at once, cancels upcoming sessions with full refunds and notifies families.</p><div class="field"><label for="sreason">Reason</label><input id="sreason" type="text" name="reason"></div><button class="btn btn-danger" data-confirm="Suspend and cancel all upcoming sessions?">Suspend now</button></form></details>{% endif %}
   </section>
-  <section class="card"><h2>Verification (F-12)</h2><p class="small muted">Run the check in the provider's dashboard and record the result here. Never upload the report itself.</p>
-    <form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="verify">{% include "core/_form.html" with form=vform %}<button class="btn">Save verification</button></form></section>
+  <section class="card"><h2>Screening and clearance</h2>
+    <p class="mb-1"><span class="badge {% if c.athlete.screening_complete %}badge-ok{% else %}badge-warn{% endif %}">Screening {% if c.athlete.screening_complete %}current until {{ c.athlete.screening_valid_until|date:"M j, Y" }}{% else %}incomplete{% endif %}</span>
+      <span class="badge {% if c.athlete.cleared_training %}badge-ok{% else %}badge-muted{% endif %}">{% if c.athlete.cleared_training %}Cleared for training{% else %}Not cleared for training{% endif %}</span></p>
+    <p class="small">{{ c.athlete.profile_mode_label }}{% if not c.athlete.is_named %}: shown as “{{ c.athlete.credential_line }}”{% endif %}.</p>
+    <p class="small muted">Since Dec 6, ID, background check (FCRA), roster, references, training, code of conduct, school clearance and Stripe live on the player record, shared with their mentor profile.</p>
+    <a class="btn btn-outline" href="{{ c.athlete.get_owner_url }}">Open player record</a></section>
 </div>
 
 <div class="grid grid-3 mt-2">
-  <div class="stat"><p class="label">Paid out</p><p class="value">{{ earned|money }}</p></div>
-  <div class="stat"><p class="label">Pending payout</p><p class="value">{{ pending|money }}</p></div>
-  <div class="stat"><p class="label">Rating</p><p class="value">{% if c.rating_count %}{{ c.rating_avg|floatformat:1 }} ★{% else %}New{% endif %}</p><p class="delta">{{ c.rating_count }} reviews · Stripe {{ c.payouts_enabled|yesno:"connected,not connected" }} {{ c.stripe_account_id }}</p></div>
+  <div class="stat"><p class="label">Paid to their Stripe</p><p class="value">{{ earned|money }}</p></div>
+  <div class="stat"><p class="label">Requests on hold</p><p class="value">{{ pending|money }}</p></div>
+  <div class="stat"><p class="label">Rating</p><p class="value">{% if c.rating_count %}{{ c.rating_avg|floatformat:1 }} ★{% else %}New{% endif %}</p><p class="delta">{{ c.rating_count }} reviews · Stripe {{ c.athlete.can_take_payments|yesno:"connected,not connected" }} {{ c.athlete.stripe_account_id }}</p></div>
 </div>
 
 <section class="card mt-2"><h2>Bookings</h2><div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>When</th><th>Family</th><th>Status</th><th class="num">Coach share</th></tr></thead><tbody>

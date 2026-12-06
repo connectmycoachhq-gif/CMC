@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}NIL records · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "core/_account_nav.html" %}
+  <div class="row-between"><h1 class="mb-0">NIL records</h1>
+    <div class="row"><a class="btn btn-ghost" href="{% url 'compliance:nil_disclosure' %}">School disclosure document</a><a class="btn btn-ghost" href="{% url 'compliance:nil_export' %}">Download CSV</a></div></div>
+  <p class="muted">Money you earn coaching and mentoring on ConnectMyCoach is NIL income. When one family's payments to you reach {{ threshold|money }} (or one package is {{ threshold|money }} or more), the payment must be reported to NIL Go within {{ report_days }} business days. We track this for you and tell you when a report is due.</p>
+
+  {% for f in flags %}{% if f.status == "open" %}
+  <div class="alert {% if f.is_overdue %}alert-error{% else %}alert-info{% endif %}" role="alert">
+    <strong>NIL Go report {% if f.is_overdue %}overdue{% else %}due by {{ f.due_on|date:"l, F j" }}{% endif %}:</strong> {{ f.get_reason_display|lower }}, {{ f.family.user.get_full_name }} ({{ f.total_cents|money }}, {{ f.source }}).
+    <form method="post" action="{% url 'compliance:nil_reported' f.pk %}" class="row mt-1">{% csrf_token %}<label class="sr-only" for="rr{{ f.pk }}">NIL Go confirmation number</label><input id="rr{{ f.pk }}" type="text" name="report_ref" placeholder="NIL Go confirmation number" style="max-width:260px"><button class="btn btn-sm">I've reported it</button></form>
+  </div>{% endif %}{% endfor %}
+
+  <div class="kpis cols-3 mb-2 mt-2">
+    {% include "mentorship/_kpi.html" with label="Families paid you (after refunds)" value=gross|money %}
+    {% include "mentorship/_kpi.html" with label="Platform fees" value=fees|money %}
+    {% include "mentorship/_kpi.html" with label="To your Stripe account" value=net|money hint="Before Stripe processing on training" %}
+  </div>
+
+  <section class="card mb-2"><h2>Running totals by family</h2>
+    {% if totals %}<div class="table-wrap"><table class="table"><thead><tr><th>Family</th><th class="right">Total paid to you</th><th>NIL Go</th></tr></thead><tbody>
+      {% for fam, total, flag in totals %}<tr><td>{{ fam.user.get_full_name }}</td><td class="right">{{ total|money }}</td>
+        <td>{% if flag %}<span class="badge {% if flag.status == 'reported' %}badge-ok{% elif flag.is_overdue %}badge-bad{% else %}badge-warn{% endif %}">{{ flag.get_status_display }}</span>{% if flag.report_ref %} <span class="small muted">{{ flag.report_ref }}</span>{% endif %}{% elif total >= threshold %}<span class="badge badge-warn">Report due</span>{% else %}<span class="small muted">{{ threshold|money }} threshold</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="muted mb-0">No payments yet.</p>{% endif %}
+  </section>
+
+  <section class="card"><h2>Every payment</h2>
+    {% if rows %}<div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Type</th><th>Family</th><th class="right">Family paid</th><th class="right">Platform fee</th><th class="right">To you</th></tr></thead><tbody>
+      {% for t in rows %}<tr><td>{{ t.created_at|date:"M j, Y" }}</td><td>{{ t.get_kind_display }}<div class="small muted">{{ t.note|truncatechars:60 }}</div></td><td>{% if t.family %}{{ t.family.user.get_full_name }}{% endif %}</td>
+        <td class="right">{% if t.kind == "refund" %}-{% endif %}{% if t.kind == "charge" or t.kind == "refund" %}{{ t.amount_cents|money }}{% endif %}</td>
+        <td class="right">{% if t.fee_cents %}{% if t.kind == "refund" %}-{% endif %}{{ t.fee_cents|money }}{% endif %}</td><td class="right">{% if t.player_cents %}{{ t.player_cents|money }}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% else %}<p class="muted mb-0">Payments appear here as families book you.</p>{% endif %}
+  </section>
+  <p class="small muted mt-2">This is a record to help you report, not legal or tax advice. Check your school's NIL rules with your compliance office.</p>
+</div>
+{% endblock %}

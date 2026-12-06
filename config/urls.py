@@ -9,6 +9,7 @@ urlpatterns = [
     path("", include("bookings.urls")),
     path("", include("messaging.urls")),
     path("", include("mentorship.urls")),
+    path("", include("compliance.urls")),
     path("owner/", include("owner.urls")),
     # Public uploads (coach photos). Private files live in PRIVATE_MEDIA_ROOT and are only served
     # through the owner area. Move to S3 or similar storage once traffic grows.

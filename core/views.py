@@ -106,10 +106,12 @@ def report(request):
             Q(family__user=u) | Q(mentor__user=u)).select_related("mentor").first()
         initial["category"] = "booking"
     if request.GET.get("coach"):
-        coach = CoachProfile.objects.filter(slug=request.GET["coach"]).first()
+        key = request.GET["coach"]
+        coach = (CoachProfile.objects.filter(user__athlete__public_ref=key[2:]) if key.startswith("p-") else CoachProfile.objects.filter(slug=key)).first()
         initial["category"] = "safety"
     if request.GET.get("mentor"):
-        mentor = MentorProfile.objects.filter(slug=request.GET["mentor"]).first()
+        key = request.GET["mentor"]
+        mentor = (MentorProfile.objects.filter(user__athlete__public_ref=key[2:]) if key.startswith("p-") else MentorProfile.objects.filter(slug=key)).first()
         initial["category"] = "safety"
     if request.GET.get("thread", "").isdigit() and u:
         thread = Thread.objects.filter(pk=request.GET["thread"]).filter(

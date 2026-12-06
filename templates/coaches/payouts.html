@@ -1,18 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Payouts · ConnectMyCoach{% endblock %}
+{% block title %}Payments · ConnectMyCoach{% endblock %}
 {% block content %}
 <div class="container section">{% include "coaches/_steps.html" %}
-  <h1>Payouts</h1>
+  <h1>Payments</h1>
   <div class="layout-side"><div>
     <div class="card">
-      {% if coach.payouts_enabled %}<p><span class="badge badge-ok">Payouts connected</span></p><p>Your share of each session is sent 48 hours after you mark it complete. Stripe then pays your bank on its normal schedule and sends your 1099 tax form.</p>
-      {% else %}<p>We use Stripe Connect to pay coaches. You'll enter your bank and tax details with Stripe; ConnectMyCoach never sees them.</p>
-      <form method="post">{% csrf_token %}<button class="btn btn-lg">Connect payouts with Stripe</button></form>
-      {% if test_mode %}<p class="test-note mt-2">Test mode: this connects a simulated Stripe Express account instantly.</p>{% endif %}{% endif %}
+      {% if athlete.can_take_payments %}<p><span class="badge badge-ok">Stripe connected</span> <span class="small muted">{{ athlete.stripe_account_id }}</span></p>
+        <p class="mb-0">Families pay on your own Stripe account when they book. You receive your full rate; ConnectMyCoach's fee is taken by Stripe from the same payment, and card processing comes out of our fee, not your rate. Stripe pays your bank on your account's schedule and sends your tax form.</p>
+      {% else %}<p>ConnectMyCoach uses Stripe Connect: each coach has their own Stripe account and families pay you directly. You'll enter your bank and tax details with Stripe; ConnectMyCoach never sees them.</p>
+        <form method="post">{% csrf_token %}<button class="btn btn-lg">Connect your Stripe account</button></form>
+        {% if test_mode %}<p class="test-note mt-2">Test mode: this connects a simulated Stripe {{ site.get_stripe_account_type_display|cut:" (recommended in the Dec 6 summary)" }} account instantly.</p>{% endif %}{% endif %}
+      {% if athlete.processing_credit_cents %}<p class="small mt-2 mb-0">We owe you {{ athlete.processing_credit_cents|money }} of card processing from refunds. It's added to your next payments.</p>{% endif %}
     </div>
-    {% if payouts %}<div class="card mt-2"><h2>Recent payouts</h2><div class="table-wrap"><table class="table"><thead><tr><th>Sent</th><th>Session</th><th class="num">Amount</th></tr></thead><tbody>
-      {% for b in payouts %}<tr><td>{{ b.paid_out_at|et:"M j, Y" }}</td><td>{{ b.start|et:"M j" }} · {{ b.players_label }}</td><td class="num">{{ b.coach_share_cents|money }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+    {% if ledger %}<div class="card mt-2"><h2>Recent payments</h2><div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>What</th><th class="num">Family paid</th><th class="num">Platform fee</th><th class="num">Processing</th><th class="num">To you</th></tr></thead><tbody>
+      {% for t in ledger %}<tr><td>{{ t.created_at|et:"M j, Y" }}</td><td>{{ t.get_kind_display }}{% if t.booking %} · session {{ t.booking.start|et:"M j" }}{% elif t.package %} · {{ t.package.sessions_total }}-session pack{% elif t.mentorship_booking %} · {{ t.mentorship_booking.title }}{% endif %}{% if t.family %} · {{ t.family.user.public_name }}{% endif %}</td>
+        <td class="num">{% if t.kind == "refund" %}-{% endif %}{{ t.amount_cents|money }}</td><td class="num">{% if t.fee_cents %}{% if t.kind == "refund" %}-{% endif %}{{ t.fee_cents|money }}{% endif %}</td><td class="num">{% if t.processing_fee_cents %}{{ t.processing_fee_cents|money }}{% endif %}</td><td class="num">{{ t.player_cents|money }}</td></tr>{% endfor %}</tbody></table></div>
+      <p class="small muted mb-0">Your school and NIL records: <a href="{% url 'compliance:nil' %}">disclosure and export</a>.</p></div>{% endif %}
   </div>
-  <aside class="card small"><h3>When am I paid?</h3><p class="mb-0">Families are charged when they book. Your share is held until the session is complete and the family's 48-hour window to report a problem has passed. Late family cancellations are paid in full.</p></aside></div>
+  <aside class="card small"><h3>When am I paid?</h3><p>Instantly bookable sessions are charged when the family books; requests are charged when you accept. The money lands in your Stripe balance straight away.</p>
+    <p class="mb-0">Refunds and no-show refunds come back out of your Stripe balance, and we return our share of the platform fee at the same time. If we refund a session, you never lose more than your rate for it.</p></aside></div>
 </div>
 {% endblock %}

@@ -1,0 +1,28 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Plan {{ p.reference }}{% endblock %}
+{% block owner %}
+<p class="small"><a href="{% url 'owner:mentor_plans' %}">← Plans</a></p>
+<h1 class="mb-0">{{ p.title }} · {{ p.reference }}</h1>
+<p class="muted">{{ p.family.user.get_full_name }} for {{ p.player.first_name }} with <a href="{% url 'owner:mentor' p.mentor.pk %}">{{ p.mentor.display_name }}</a> · bought {{ p.paid_at|et:"M j, Y g:i A" }} ET · use by {{ p.expires_at|et:"M j, Y" }}</p>
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Money</h2><table class="price-lines">
+    <tr><td>Family paid (all in)</td><td>{{ p.price_cents|money }}</td></tr>
+    {% for label, v in p.receipt_lines %}<tr><td>&nbsp;&nbsp;{{ label }}</td><td>{{ v|money }}</td></tr>{% endfor %}
+    <tr><td>Application fee charged</td><td>{{ p.application_fee_cents|money }}</td></tr>
+    {% if p.refunded_cents %}<tr><td>Refunded</td><td>-{{ p.refunded_cents|money }} ({{ p.refunded_calls }} call{{ p.refunded_calls|pluralize }})</td></tr>{% endif %}
+    <tr><td>Payment</td><td>card ••{{ p.card_last4 }} · <code class="small">{{ p.payment_ref }}</code></td></tr>
+    <tr class="total"><td>Calls</td><td>{{ p.calls_used }} used · {{ p.calls_left }} left of {{ p.calls_total }} · {{ p.get_status_display }}</td></tr></table></section>
+  <section class="card"><h2>Refund unused calls</h2>
+    {% if p.status == "active" and p.calls_left %}
+      {% if upcoming %}<p class="small">Cancel the plan's upcoming calls first (from each booking below), then refund.</p>{% endif %}
+      <form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="refund">
+        <p>Refund {{ p.calls_left }} unused call{{ p.calls_left|pluralize }}: <strong>{{ refund_amount|money }}</strong>, from the mentor's Stripe balance. ConnectMyCoach returns its share of the platform fee.</p>
+        <div class="field"><label for="note">Note (shared with the family)</label><input id="note" type="text" name="note"></div>
+        <button class="btn btn-outline" data-confirm="Refund the unused calls?" {% if upcoming %}disabled{% endif %}>Refund unused calls</button></form>
+    {% else %}<p class="muted mb-0">Nothing to refund.</p>{% endif %}</section>
+</div>
+<section class="card mt-2"><h2>Calls</h2><div class="table-wrap"><table class="table"><thead><tr><th>Booking</th><th>When (ET)</th><th>Status</th><th>Counts</th></tr></thead><tbody>
+  {% for b in bookings %}<tr><td><a href="{% url 'owner:mentorship_booking' b.reference %}">{{ b.reference }}</a></td><td>{% if b.start %}{{ b.start|et:"M j, g:i A" }}{% endif %}</td><td>{{ b.get_status_display }}</td><td>{% if b.plan_call_used %}Used{% else %}Returned{% endif %}</td></tr>{% empty %}<tr><td colspan="4" class="muted">No calls booked yet.</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="card mt-2"><h2>Ledger</h2><div class="table-wrap"><table class="table"><thead><tr><th>When (ET)</th><th>Type</th><th class="num">Amount</th><th class="num">Platform fee</th><th class="num">To mentor</th><th>Ref</th><th>Note</th></tr></thead><tbody>
+  {% for t in txns %}<tr><td>{{ t.created_at|et:"Y-m-d g:i A" }}</td><td>{{ t.get_kind_display }}</td><td class="num">{{ t.amount_cents|money }}</td><td class="num">{% if t.fee_cents %}{{ t.fee_cents|money }}{% endif %}</td><td class="num">{{ t.player_cents|money }}</td><td><code class="small">{{ t.processor_ref }}</code></td><td>{{ t.note }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

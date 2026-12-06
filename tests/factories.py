@@ -49,6 +49,10 @@ def make_coach(first="Casey", price=8000, mode="instant", zip_code="22201", **ex
     Field.objects.create(coach=c, name="Quincy Park", city="Arlington", state="VA", zip_code="22201", lat=38.8871, lng=-77.0932)
     for wd in range(7):
         AvailabilityRule.objects.create(coach=c, weekday=wd, start_time=time(8), end_time=time(21))
+    # Dec 6: screening, clearance and Stripe live on the player record; packs come from the rate formula
+    from compliance.demo import screen
+    screen(u, None, training=True, named=True, school_cleared=True)
+    c.sync_packs()
     return c
 
 

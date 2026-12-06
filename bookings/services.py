@@ -1,20 +1,25 @@
 """Booking lifecycle: every state change and money movement goes through here.
 
-Status flow (spec "Booking status flow"):
-  Requested -> Confirmed and paid -> Completed / No-show -> Coach paid
-  Requested -> Declined or expired
+Status flow (spec "Booking status flow", Dec 6 payments):
+  Requested -> Confirmed and paid -> Completed / No-show
+  Requested -> Declined or expired (card hold released)
   Confirmed -> Cancelled (refund per policy)
-  Completed -> Issue reported -> Coach paid, or Refunded
-Coaches are paid only from Completed, after the hold period (F-18).
+  Completed -> Issue reported -> Completed (refund decided by the owner) or Refunded
+Payments are Stripe direct charges on the player's own account, so the player is paid when the charge
+succeeds; there is no payout hold (F-18). Refunds come out of the player's Stripe balance and the platform
+returns its share of the application fee (see `pricing.refund_split`).
 """
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Avg, Count
+from django.db.models import Avg, Count, F, Sum
 from django.utils import timezone
 
 from accounts.models import WaiverSignature
 from coaches.models import CoachProfile
+from compliance import nil
+from compliance.models import AthleteRecord
+from compliance.services import athlete_for
 from core.audit import activity
 from core.models import LegalDocument, SiteSettings
 from core.notify import booking_summary, notify, notify_owners, policy_text, url, when
@@ -22,9 +27,10 @@ from core.notify import booking_summary, notify, notify_owners, policy_text, url
 from . import slots
 from .models import Booking, PackagePurchase, PaymentTransaction, RescheduleProposal, Review
 from .payments import PaymentError, get_gateway
-from .pricing import quote
+from .pricing import dollars, refund_split, single_split, split
 
 S = Booking.Status
+TX = PaymentTransaction.Kind
 
 
 class BookingError(Exception):
@@ -57,12 +63,15 @@ def sign_waivers(player, signer, signer_name, photo_consent, ip):
 
 # ---------------------------------------------------------------- helpers
 
-def _txn(kind, amount, booking=None, package=None, family=None, coach=None, ref="", fee=0, last4="", note="", by=None):
+def _txn(kind, amount, booking=None, package=None, family=None, coach=None, ref="", fee=0, processing=0, player=0,
+         last4="", note="", by=None):
+    coach = coach or (booking.coach if booking else package.coach if package else None)
     return PaymentTransaction.objects.create(
         kind=kind, amount_cents=amount, booking=booking, package=package,
         family=family or (booking.family if booking else package.family if package else None),
-        coach=coach or (booking.coach if booking else package.coach if package else None),
-        processor_ref=ref, fee_cents=fee, card_last4=last4, note=note[:255], created_by=by,
+        coach=coach, athlete=athlete_for(coach.user) if coach else None,
+        processor_ref=ref, fee_cents=fee, processing_fee_cents=processing, player_cents=player, card_last4=last4,
+        note=note[:255], created_by=by,
     )
 
 
@@ -78,52 +87,64 @@ def _remember_card(family, card):
         family.save(update_fields=["saved_card_last4", "saved_card_brand"])
 
 
-def _use_credit(family, amount_due, booking=None, package=None, by=None):
-    credit = min(family.credit_cents, amount_due)
-    if credit:
-        family.credit_cents -= credit
-        family.save(update_fields=["credit_cents"])
-        _txn(PaymentTransaction.Kind.CREDIT_USED, credit, booking=booking, package=package, family=family, by=by, note="Account credit applied")
-    return credit
+def _locked_athlete(coach):
+    """The coach's player record, locked so a processing credit is never repaid twice."""
+    a = AthleteRecord.objects.select_for_update().get(pk=athlete_for(coach.user).pk)
+    if not a.can_take_payments:
+        raise BookingError("This coach can't take payments right now. Please try again later.")
+    return a
 
 
-def _restore_credit(booking, by=None, note="Credit returned"):
-    if booking.credit_applied_cents:
-        fam = booking.family
-        fam.credit_cents += booking.credit_applied_cents
-        fam.save(update_fields=["credit_cents"])
-        _txn(PaymentTransaction.Kind.CREDIT_ISSUED, booking.credit_applied_cents, booking=booking, by=by, note=note)
+def _repay_credit(athlete, used):
+    if used:
+        AthleteRecord.objects.filter(pk=athlete.pk).update(processing_credit_cents=F("processing_credit_cents") - used)
 
 
-def _refund_card(booking, amount, by=None, note="Refund"):
-    amount = min(amount, booking.refundable_cents)
-    if amount <= 0:
+def _charge_note(base, used):
+    return base + (f" (includes {dollars(used)} processing repaid to the player)" if used else "")
+
+
+def _fee_refunded(obj):
+    flt = {"booking": obj} if isinstance(obj, Booking) else {"package": obj}
+    return PaymentTransaction.objects.filter(kind=TX.REFUND, **flt).aggregate(s=Sum("fee_cents"))["s"] or 0
+
+
+def _refund_direct(obj, amount, by=None, note="Refund"):
+    """Refund part of a booking's or pack's charge from the player's Stripe balance (F-18, F-19)."""
+    is_booking = isinstance(obj, Booking)
+    charged = obj.charged_cents if is_booking else obj.family_paid_cents
+    amount = min(int(amount), charged - obj.refunded_cents)
+    if amount <= 0 or not obj.payment_ref:
         return 0
-    ref = get_gateway().refund(booking.payment_ref, amount)
-    _txn(PaymentTransaction.Kind.REFUND, amount, booking=booking, ref=ref, by=by, note=note)
-    booking.refunded_cents += amount
+    athlete = AthleteRecord.objects.select_for_update().get(pk=athlete_for(obj.coach.user).pk)
+    fee_back, credit, player_cost = refund_split(
+        charged, obj.fee_cents, obj.processing_fee_cents, obj.application_fee_cents - _fee_refunded(obj), amount)
+    ref = get_gateway().refund(obj.payment_ref, amount, account=athlete.stripe_account_id, application_fee_refund_cents=fee_back)
+    target = {"booking": obj} if is_booking else {"package": obj}
+    _txn(TX.REFUND, amount, ref=ref, fee=fee_back, player=-player_cost, by=by, note=note, **target)
+    if credit:
+        AthleteRecord.objects.filter(pk=athlete.pk).update(processing_credit_cents=F("processing_credit_cents") + credit)
+        _txn(TX.PROCESSING_CREDIT, credit, by=by, note="Stripe keeps its fee on refunds: repaid to the player out of later platform fees", **target)
+    obj.refunded_cents += amount
+    if is_booking:
+        obj.coach_share_cents = max(obj.coach_share_cents - player_cost, 0)
     return amount
 
 
 def _full_refund(booking, by, note):
-    """Everything back to the family: card refund, credit returned, pack session returned."""
+    """Everything back to the family: card refund (or hold released), or the session returned to the pack."""
     if booking.package_id:
         booking.package_session_consumed = False
+        booking.coach_share_cents = 0
         return "The session has been returned to your package."
     if booking.status == S.REQUESTED:
         if booking.payment_ref:
-            get_gateway().void(booking.payment_ref)
-            _txn(PaymentTransaction.Kind.VOID, booking.total_cents - booking.credit_applied_cents, booking=booking, ref=booking.payment_ref, by=by, note=note)
-        _restore_credit(booking, by)
+            get_gateway().void(booking.payment_ref, account=athlete_for(booking.coach.user).stripe_account_id)
+            _txn(TX.VOID, booking.total_cents, booking=booking, ref=booking.payment_ref, by=by, note=note)
+        booking.coach_share_cents = 0
         return "The hold on your card has been released."
-    refunded = _refund_card(booking, booking.refundable_cents, by=by, note=note)
-    _restore_credit(booking, by)
-    parts = []
-    if refunded:
-        parts.append(f"${refunded / 100:,.2f} is on its way back to your card (5 to 10 business days)")
-    if booking.credit_applied_cents:
-        parts.append(f"${booking.credit_applied_cents / 100:,.2f} of account credit was returned")
-    return (". ".join(parts) + ".") if parts else "Nothing was charged."
+    refunded = _refund_direct(booking, booking.refundable_cents, by=by, note=note)
+    return f"{dollars(refunded)} is on its way back to your card (5 to 10 business days)." if refunded else "Nothing was charged."
 
 
 def is_first_with_coach(family, coach, exclude_id=None):
@@ -191,33 +212,38 @@ def create_booking(*, family, coach, player, start, length, session_type="one_on
     )
 
     try:
+        athlete = _locked_athlete(coach)
+        acct = athlete.stripe_account_id
         if option == "buy_package":
             if not offer or offer.coach_id != coach.pk or not offer.is_active:
                 raise BookingError("That package is no longer available.")
             if offer.session_type != session_type or offer.length_minutes != length:
                 raise BookingError("That package is for a different session type or length.")
-            q = quote(offer.total_price_cents, site)
-            credit = min(family.credit_cents, q.family_cents)
-            due = q.family_cents - credit
-            _card_or_error(card, due)
-            ref = gateway.charge(due, card, f"{offer.sessions}-session pack") if due else ""
+            sp = split(offer.total_price_cents, offer.player_share_cents, site, credit_cents=athlete.processing_credit_cents)
+            _card_or_error(card, sp.total_cents)
+            ref = gateway.charge(sp.total_cents, card, f"{offer.sessions}-session pack", account=acct,
+                                 application_fee_cents=sp.application_fee_cents)
             package = PackagePurchase.objects.create(
                 coach=coach, family=family, player=None if package_any_player else player, offer=offer,
                 sessions_total=offer.sessions, session_type=offer.session_type, length_minutes=offer.length_minutes,
-                price_cents=q.price_cents, fee_cents=q.fee_cents, family_paid_cents=q.family_cents,
-                coach_share_total_cents=q.coach_cents, payment_ref=ref,
+                price_cents=sp.player_cents, fee_cents=sp.fee_cents, processing_fee_cents=sp.processing_cents,
+                application_fee_cents=sp.application_fee_cents, family_paid_cents=sp.total_cents,
+                coach_share_total_cents=sp.player_cents, payment_ref=ref,
                 expires_at=now + timedelta(days=offer.expiry_days or site.package_default_expiry_days),
             )
-            _use_credit(family, credit, package=package, by=actor)
-            if due:
-                _txn(PaymentTransaction.Kind.CHARGE, due, package=package, ref=ref, fee=q.fee_cents, last4=(card or {}).get("last4", ""), by=actor, note=f"{offer.sessions}-session pack")
+            _repay_credit(athlete, sp.credit_cents)
+            _txn(TX.CHARGE, sp.total_cents, package=package, ref=ref, fee=sp.application_fee_cents, processing=sp.processing_cents,
+                 player=sp.player_receives_cents, last4=(card or {}).get("last4", ""), by=actor,
+                 note=_charge_note(f"{offer.sessions}-session pack", sp.credit_cents))
+            nil.after_charge(athlete, family, sp.total_cents, f"{offer.sessions}-session training pack", single_package=True)
             _remember_card(family, card)
             option = "package"
             notify(family.user, "package_purchased", "Your session package is ready",
-                   f"You bought {offer.sessions} sessions with {coach.public_name}. Sessions expire {when(package.expires_at)}.\n"
-                   f"See your packages: {url('/packages/')}")
+                   f"You bought {offer.sessions} sessions with {coach.public_name} for {dollars(sp.total_cents)}. "
+                   f"Sessions expire {when(package.expires_at)}.\nSee your packages: {url('/packages/')}")
             notify(coach.user, "package_purchased", "A family bought a package",
-                   f"{family.user.public_name} bought a {offer.sessions}-session pack. You are paid per session, after each one is completed.")
+                   f"{family.user.public_name} bought a {offer.sessions}-session pack. Your share, {dollars(sp.player_cents)} "
+                   f"({offer.sessions} x {dollars(sp.player_cents // offer.sessions)}), was paid to your Stripe account today.")
 
         if option == "package":
             if not package or package.family_id != family.pk or package.coach_id != coach.pk:
@@ -231,25 +257,29 @@ def create_booking(*, family, coach, player, start, length, session_type="one_on
             booking = Booking.objects.create(
                 **common, package=package, package_session_consumed=True,
                 price_cents=package.per_session_price_cents, fee_cents=package.per_session_fee_cents,
-                total_cents=package.per_session_value_cents, coach_share_cents=package.per_session_coach_share_cents,
+                processing_fee_cents=package.per_session_processing_cents, total_cents=package.per_session_value_cents,
+                coach_share_cents=package.per_session_coach_share_cents,
             )
         else:
-            q = quote(price, site)
-            credit = min(family.credit_cents, q.family_cents)
-            due = q.family_cents - credit
-            _card_or_error(card, due)
-            ref = ""
-            if due:
-                ref = gateway.authorize(due, card, "Session request") if request_mode else gateway.charge(due, card, "Training session")
+            sp = single_split(price, site, credit_cents=0 if request_mode else athlete.processing_credit_cents)
+            _card_or_error(card, sp.total_cents)
+            if request_mode:  # the application fee is set when the hold is captured
+                ref = gateway.authorize(sp.total_cents, card, "Session request", account=acct, application_fee_cents=sp.fee_cents)
+            else:
+                ref = gateway.charge(sp.total_cents, card, "Training session", account=acct, application_fee_cents=sp.application_fee_cents)
             booking = Booking.objects.create(
-                **common, price_cents=q.price_cents, fee_cents=q.fee_cents, total_cents=q.family_cents,
-                coach_share_cents=q.coach_cents, credit_applied_cents=credit, payment_ref=ref,
-                charged_cents=0 if request_mode else due,
+                **common, price_cents=price, fee_cents=sp.fee_cents, processing_fee_cents=sp.processing_cents,
+                application_fee_cents=0 if request_mode else sp.application_fee_cents, total_cents=sp.total_cents,
+                coach_share_cents=price, payment_ref=ref, charged_cents=0 if request_mode else sp.total_cents,
             )
-            _use_credit(family, credit, booking=booking, by=actor)
-            if due:
-                kind = PaymentTransaction.Kind.AUTHORIZATION if request_mode else PaymentTransaction.Kind.CHARGE
-                _txn(kind, due, booking=booking, ref=ref, fee=q.fee_cents, last4=(card or {}).get("last4", ""), by=actor)
+            last4 = (card or {}).get("last4", "")
+            if request_mode:
+                _txn(TX.AUTHORIZATION, sp.total_cents, booking=booking, ref=ref, last4=last4, by=actor)
+            else:
+                _repay_credit(athlete, sp.credit_cents)
+                _txn(TX.CHARGE, sp.total_cents, booking=booking, ref=ref, fee=sp.application_fee_cents, processing=sp.processing_cents,
+                     player=sp.player_receives_cents, last4=last4, by=actor, note=_charge_note("Training session", sp.credit_cents))
+                nil.after_charge(athlete, family, sp.total_cents, f"Training session on {when(start)}")
             _remember_card(family, card)
     except PaymentError as e:
         raise BookingError(str(e))
@@ -294,11 +324,18 @@ def accept_request(booking, by):
     if b.request_expires_at and b.request_expires_at < timezone.now():
         expire_request(b)
         raise BookingError("This request expired, so the family's card hold was released.")
-    due = b.total_cents - b.credit_applied_cents if not b.package_id else 0
-    if due and b.payment_ref:
-        get_gateway().capture(b.payment_ref, due)
-        _txn(PaymentTransaction.Kind.CHARGE, due, booking=b, ref=b.payment_ref, fee=b.fee_cents, by=by, note="Captured on acceptance")
-        b.charged_cents = due
+    if not b.package_id and b.payment_ref:
+        athlete = AthleteRecord.objects.select_for_update().get(pk=athlete_for(b.coach.user).pk)
+        used = min(athlete.processing_credit_cents, b.fee_cents)
+        try:
+            get_gateway().capture(b.payment_ref, b.total_cents, account=athlete.stripe_account_id, application_fee_cents=b.fee_cents - used)
+        except PaymentError as e:
+            raise BookingError(str(e))
+        _repay_credit(athlete, used)
+        b.application_fee_cents, b.charged_cents = b.fee_cents - used, b.total_cents
+        _txn(TX.CHARGE, b.total_cents, booking=b, ref=b.payment_ref, fee=b.application_fee_cents, processing=b.processing_fee_cents,
+             player=b.total_cents - b.application_fee_cents - b.processing_fee_cents, by=by, note=_charge_note("Captured on acceptance", used))
+        nil.after_charge(athlete, b.family, b.total_cents, f"Training session on {when(b.start)}")
     b.status = S.CONFIRMED
     b.confirmed_at = timezone.now()
     b.save()
@@ -346,13 +383,13 @@ def cancellation_preview(booking, user):
     if booking.status == S.REQUESTED or hours >= site.free_cancel_hours:
         return "full", "You'll get a full refund." if not booking.package_id else "The session goes back to your package."
     return "none", (
-        f"This session starts in less than {site.free_cancel_hours} hours, so it can't be refunded and the coach is paid. "
+        f"This session starts in less than {site.free_cancel_hours} hours, so it can't be refunded and the coach keeps the payment. "
         "If the weather is the problem, message your coach: they can reschedule for free."
     )
 
 
 @transaction.atomic
-def cancel_booking(booking, by, reason="", weather=False, refund_cents=None, cancel_payout=True):
+def cancel_booking(booking, by, reason="", weather=False, refund_cents=None):
     b = Booking.objects.select_for_update().get(pk=booking.pk)
     if b.status not in Booking.UPCOMING:
         raise BookingError("Only upcoming sessions can be cancelled.")
@@ -362,23 +399,16 @@ def cancel_booking(booking, by, reason="", weather=False, refund_cents=None, can
     msg = ""
     if by.is_owner:
         b.cancel_kind = Booking.CancelKind.OWNER
-        if refund_cents is None or refund_cents >= b.refundable_cents:
+        if refund_cents is None or refund_cents >= b.refundable_cents or b.status == S.REQUESTED or b.package_id:
             msg = _full_refund(b, by, "Cancelled by ConnectMyCoach")
-            b.coach_share_cents = 0
         else:
-            msg = f"${_refund_card(b, refund_cents, by, 'Partial refund on cancellation') / 100:,.2f} refunded."
-            if cancel_payout:
-                b.coach_share_cents = 0
-            else:
-                b.payout_hold_until = b.end
+            msg = f"{dollars(_refund_direct(b, refund_cents, by, 'Partial refund on cancellation'))} refunded."
     elif weather and by.is_coach:
         b.cancel_kind = Booking.CancelKind.WEATHER
         msg = _full_refund(b, by, "Weather cancellation")
-        b.coach_share_cents = 0
     elif by.is_coach:
         b.cancel_kind = Booking.CancelKind.COACH
         msg = _full_refund(b, by, "Coach cancelled")
-        b.coach_share_cents = 0
         recent = Booking.objects.filter(coach=b.coach, cancel_kind=Booking.CancelKind.COACH, cancelled_at__gte=now - timedelta(days=90)).count() + 1
         if recent >= site.coach_cancel_flag_count:
             transaction.on_commit(lambda: notify_owners(
@@ -387,11 +417,9 @@ def cancel_booking(booking, by, reason="", weather=False, refund_cents=None, can
     elif b.status == S.REQUESTED or hours >= site.free_cancel_hours:
         b.cancel_kind = Booking.CancelKind.FAMILY_EARLY
         msg = _full_refund(b, by, "Family cancelled in time")
-        b.coach_share_cents = 0
     else:
         b.cancel_kind = Booking.CancelKind.FAMILY_LATE
-        msg = "This late cancellation is not refunded."
-        b.payout_hold_until = b.end  # coach still gets their full share once the session time has passed
+        msg = "This late cancellation is not refunded."  # the payment stays with the coach
     b.status = S.CANCELLED
     b.cancelled_at = now
     b.cancelled_by = by
@@ -406,12 +434,13 @@ def cancel_booking(booking, by, reason="", weather=False, refund_cents=None, can
            f"This session was cancelled by {who}{' (weather)' if weather else ''}.{' Reason: ' + reason if reason else ''}\n{msg}\n\n{booking_summary(b)}")
     notify(b.coach.user, "booking_cancelled", f"Cancelled: {b.player.first_name}, {when(b.start)}",
            f"This session was cancelled ({b.get_cancel_kind_display().lower()}).{' Reason: ' + reason if reason else ''}"
-           + (" You will still be paid your full share." if b.cancel_kind == Booking.CancelKind.FAMILY_LATE else ""),
+           + (" You keep the payment for this session." if b.cancel_kind == Booking.CancelKind.FAMILY_LATE else
+              " The refund came out of your Stripe balance, less the platform's share." if b.refunded_cents else ""),
            sms=f"Cancelled: {when(b.start)} with {b.player.first_name}.")
     return b, msg
 
 
-# ---------------------------------------------------------------- complete, issues, payouts (F-18)
+# ---------------------------------------------------------------- complete and issues (F-18)
 
 @transaction.atomic
 def mark_complete(booking, by, no_show=False):
@@ -429,7 +458,7 @@ def _complete(b, no_show=False, by=None, auto=False):
     now = timezone.now()
     b.status = S.NO_SHOW if no_show else S.COMPLETED
     b.completed_at = now
-    b.payout_hold_until = now + timedelta(hours=site.issue_window_hours)
+    b.issue_window_ends_at = now + timedelta(hours=site.issue_window_hours)
     b.save()
     how = "automatically" if auto else "by your coach"
     if no_show:
@@ -445,13 +474,12 @@ def _complete(b, no_show=False, by=None, auto=False):
 
 
 def can_report_issue(b):
+    """Families can report a problem from the session start until the report window closes (F-18)."""
     now = timezone.now()
-    if b.paid_out_at:
-        return False
     if b.status == S.CONFIRMED:
         return b.start <= now
     if b.status in (S.COMPLETED, S.NO_SHOW):
-        return b.payout_hold_until is None or now <= b.payout_hold_until
+        return b.issue_window_ends_at is None or now <= b.issue_window_ends_at
     return False
 
 
@@ -461,94 +489,65 @@ def report_issue(booking, by, description, satisfaction=False):
     if not can_report_issue(b):
         raise BookingError("The window to report a problem with this session has closed. Please contact us instead.")
     if satisfaction and not b.is_first_with_coach:
-        raise BookingError("The satisfaction credit is only for a first session with a new coach.")
+        raise BookingError("The good-fit review is only for a first session with a new coach.")
     b.status = S.ISSUE
     b.issue_description = description.strip()[:2000]
     b.issue_reported_at = timezone.now()
     b.issue_is_satisfaction_claim = satisfaction
     b.save()
     activity(b.family.user, f"Reported a problem with session #{b.pk}", actor=by)
-    notify_owners("issue_reported", f"Issue reported on booking #{b.pk}" + (" (satisfaction credit)" if satisfaction else ""),
-                  f"{b.family.user.get_full_name()} reported: {b.issue_description}\n\nThe coach payout is paused.\n"
+    notify_owners("issue_reported", f"Issue reported on booking #{b.pk}" + (" (first session not a good fit)" if satisfaction else ""),
+                  f"{b.family.user.get_full_name()} reported: {b.issue_description}\n\nThe payment is on the coach's Stripe account: "
+                  f"any refund you decide comes out of their balance, with the platform's share of the fee returned.\n"
                   f"Resolve: {url(f'/owner/bookings/{b.pk}/')}")
+    notify(b.coach.user, "issue_reported", f"A family reported a problem: {when(b.start)}",
+           "We're looking into it and will be in touch. If we decide on a refund it comes out of your Stripe balance, "
+           "and we return our share of the platform fee.")
     return b
 
 
 @transaction.atomic
-def resolve_issue(booking, by, refund_cents=0, coach_payout_cents=None, as_credit=False, note=""):
-    """Owner decision on a reported issue: pay the coach, refund the family, or both."""
+def resolve_issue(booking, by, refund_cents=0, note=""):
+    """Owner decision on a reported issue: refund none, part or all of it from the coach's Stripe balance."""
     b = Booking.objects.select_for_update().get(pk=booking.pk)
     if b.status != S.ISSUE:
         raise BookingError("This booking has no open issue.")
     refund_cents = max(int(refund_cents or 0), 0)
+    refunded = 0
     if refund_cents:
         if b.package_id:
             b.package_session_consumed = False
-        elif as_credit:
-            fam = b.family
-            fam.credit_cents += refund_cents
-            fam.save(update_fields=["credit_cents"])
-            _txn(PaymentTransaction.Kind.CREDIT_ISSUED, refund_cents, booking=b, by=by, note=note or "Satisfaction credit")
+            b.coach_share_cents = 0
         else:
-            _refund_card(b, refund_cents, by=by, note=note or "Refund after reported issue")
-    b.coach_share_cents = b.coach_share_cents if coach_payout_cents is None else max(int(coach_payout_cents), 0)
-    b.status = S.COMPLETED if b.coach_share_cents else S.REFUNDED
-    b.payout_hold_until = timezone.now()
+            refunded = _refund_direct(b, refund_cents, by=by, note=note or "Refund after reported issue")
+    full = b.package_id and refund_cents or (b.charged_cents and b.refunded_cents >= b.charged_cents)
+    b.status = S.REFUNDED if full else S.COMPLETED
+    b.issue_window_ends_at = timezone.now()
     b.save()
-    if b.coach_share_cents:
-        pay_coach(b)
-    result = []
-    if refund_cents:
-        result.append("credit added to your account" if as_credit else "a refund to your card" if not b.package_id else "the session returned to your package")
+    outcome = (" Outcome: the session was returned to your package." if b.package_id and refund_cents else
+               f" Outcome: {dollars(refunded)} back to your card." if refunded else " The session stands as completed.")
     notify(b.family.user, "account", "Update on the problem you reported",
-           f"We've reviewed your report about the session on {when(b.start)}." + (f" Outcome: {', '.join(result)}." if result else " The session stands as completed.")
-           + (f"\nNote: {note}" if note else ""))
+           f"We've reviewed your report about the session on {when(b.start)}.{outcome}" + (f"\nNote: {note}" if note else ""))
+    notify(b.coach.user, "account", f"Problem resolved: {when(b.start)}",
+           (f"We refunded {dollars(refunded)} to the family from your Stripe balance, less our share of the platform fee. "
+            if refunded else "No refund was issued. ") + (f"\nNote: {note}" if note else ""))
     return b
 
 
-def pay_coach(b):
-    """Send the coach's share. Called only after the hold ends or an owner resolves an issue."""
-    if b.paid_out_at or not b.coach_share_cents:
-        return None
-    coach = b.coach
-    try:
-        ref = get_gateway().transfer(coach.stripe_account_id, b.coach_share_cents, f"Booking {b.pk}")
-    except PaymentError:
-        return None
-    _txn(PaymentTransaction.Kind.TRANSFER, b.coach_share_cents, booking=b, ref=ref, note="Coach share")
-    b.paid_out_at = timezone.now()
-    b.payout_ref = ref
-    if b.status in (S.COMPLETED, S.NO_SHOW):
-        b.status = S.PAID_OUT
-    b.save()
-    notify(coach.user, "payout_sent", f"Payout sent: ${b.coach_share_cents / 100:,.2f}",
-           f"We sent ${b.coach_share_cents / 100:,.2f} for your session on {when(b.start)}. "
-           "Stripe pays it to your bank on its normal schedule.")
-    return ref
-
-
 @transaction.atomic
-def owner_refund(booking, by, amount_cents, reason, cancel_payout=False, as_credit=False):
+def owner_refund(booking, by, amount_cents, reason):
     b = Booking.objects.select_for_update().get(pk=booking.pk)
     amount_cents = int(amount_cents)
     if amount_cents <= 0:
         raise BookingError("Enter an amount to refund.")
-    if as_credit:
-        fam = b.family
-        fam.credit_cents += amount_cents
-        fam.save(update_fields=["credit_cents"])
-        _txn(PaymentTransaction.Kind.CREDIT_ISSUED, amount_cents, booking=b, by=by, note=reason or "Owner credit")
-    else:
-        if amount_cents > b.refundable_cents:
-            raise BookingError(f"You can refund at most ${b.refundable_cents / 100:,.2f} to the card for this booking.")
-        _refund_card(b, amount_cents, by=by, note=reason or "Owner refund")
-    if cancel_payout and not b.paid_out_at:
-        b.coach_share_cents = 0
-        if b.status in (S.COMPLETED, S.NO_SHOW, S.ISSUE):
-            b.status = S.REFUNDED
+    if amount_cents > b.refundable_cents:
+        raise BookingError(f"You can refund at most {dollars(b.refundable_cents)} to the card for this booking.")
+    _refund_direct(b, amount_cents, by=by, note=reason or "Owner refund")
+    if b.refunded_cents >= b.charged_cents and b.status in (S.COMPLETED, S.NO_SHOW, S.ISSUE):
+        b.status = S.REFUNDED
     b.save()
-    notify(b.family.user, "account", "A refund is on its way" if not as_credit else "We added credit to your account",
-           f"${amount_cents / 100:,.2f} for your session on {when(b.start)}." + (f" Note: {reason}" if reason else ""))
+    notify(b.family.user, "account", "A refund is on its way",
+           f"{dollars(amount_cents)} for your session on {when(b.start)}." + (f" Note: {reason}" if reason else ""))
     return b
 
 
@@ -644,38 +643,27 @@ def recompute_rating(coach):
 
 @transaction.atomic
 def refund_unused_sessions(pack, by, note=""):
+    """The full pack price went to the player at purchase, so unused sessions are refunded from their Stripe balance."""
     p = PackagePurchase.objects.select_for_update().get(pk=pack.pk)
     left = p.sessions_left
     if not left:
         raise BookingError("This package has no unused sessions.")
-    amount = left * p.per_session_value_cents
-    ref = get_gateway().refund(p.payment_ref, amount) if p.payment_ref else ""
-    _txn(PaymentTransaction.Kind.REFUND, amount, package=p, ref=ref, by=by, note=note or f"Refund of {left} unused sessions")
+    amount = _refund_direct(p, left * p.per_session_value_cents, by=by, note=note or f"Refund of {left} unused sessions")
     p.refunded_sessions += left
-    p.refunded_cents += amount
     p.status = PackagePurchase.Status.REFUNDED
     p.save()
     notify(p.family.user, "account", "Package refund on its way",
-           f"We refunded {left} unused session{'s' if left > 1 else ''} (${amount / 100:,.2f}) from your package with {p.coach.public_name}.")
+           f"We refunded {left} unused session{'s' if left > 1 else ''} ({dollars(amount)}) from your package with {p.coach.public_name}.")
+    notify(p.coach.user, "account", "Unused pack sessions refunded",
+           f"{left} unused session{'s' if left > 1 else ''} from {p.family.user.public_name}'s pack were refunded ({dollars(amount)}) "
+           "from your Stripe balance, less our share of the platform fee.")
     return amount
 
 
-@transaction.atomic
 def move_package(pack, new_coach, by):
-    p = PackagePurchase.objects.select_for_update().get(pk=pack.pk)
-    if not new_coach.is_public:
-        raise BookingError("Please choose an approved coach.")
-    if not new_coach.price_for(p.session_type, p.length_minutes):
-        raise BookingError(f"{new_coach.public_name} doesn't offer {p.length_minutes}-minute {p.get_session_type_display()} sessions.")
-    old = p.coach
-    p.original_coach = p.original_coach or old
-    p.coach = new_coach
-    # The new coach's share per session matches what the pack pays out.
-    p.save()
-    activity(p.family.user, f"Package #{p.pk} moved from {old.public_name} to {new_coach.public_name}", actor=by)
-    notify(new_coach.user, "package_purchased", "A family's package moved to you",
-           f"{p.family.user.public_name}'s package ({p.sessions_left} sessions left) now books with you.")
-    return p
+    """Packs are paid to the player who sold them (direct charges), so they can't move to another coach."""
+    raise BookingError("Packs are paid directly to the coach who sold them, so they can't move to another coach. "
+                       "Refund the unused sessions instead.")
 
 
 # ---------------------------------------------------------------- suspension (F-24)
@@ -692,7 +680,6 @@ def suspend_coach(coach, by, reason):
         b.cancel_kind = Booking.CancelKind.COACH_SUSPENDED
         b.cancelled_at = timezone.now()
         b.cancelled_by = by
-        b.coach_share_cents = 0
         b.save()
         cancelled += 1
         notify(b.family.user, "booking_cancelled", f"Cancelled: {when(b.start)}",
@@ -700,8 +687,6 @@ def suspend_coach(coach, by, reason):
                f"Find another coach: {url('/coaches/')}")
     for p in PackagePurchase.objects.filter(coach=coach, status=PackagePurchase.Status.ACTIVE):
         if p.sessions_left:
-            notify(p.family.user, "account", "Choose what happens to your package",
-                   f"{coach.public_name} is no longer coaching on ConnectMyCoach. You have {p.sessions_left} unused sessions. "
-                   f"Choose a refund or move them to another coach: {url('/packages/')}")
+            refund_unused_sessions(p, by, note="Coach no longer available")
     activity(coach.user, f"Suspended: {reason}", actor=by)
     return cancelled

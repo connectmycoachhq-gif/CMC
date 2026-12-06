@@ -348,8 +348,8 @@ def coach(request, pk):
     return render(request, "owner/coach.html", {
         "c": c, "vform": vform, "pform": pform, "checklist": c.application_checklist(),
         "bookings": b.order_by("-start")[:30],
-        "earned": b.filter(paid_out_at__isnull=False).aggregate(s=Sum("coach_share_cents"))["s"] or 0,
-        "pending": b.filter(paid_out_at__isnull=True, coach_share_cents__gt=0, status__in=[S.CONFIRMED, S.COMPLETED, S.NO_SHOW, S.ISSUE]).aggregate(s=Sum("coach_share_cents"))["s"] or 0,
+        "earned": PaymentTransaction.objects.filter(coach=c).aggregate(s=Sum("player_cents"))["s"] or 0,
+        "pending": b.filter(status=S.REQUESTED, package__isnull=True).aggregate(s=Sum("price_cents"))["s"] or 0,
         "reviews": c.reviews.select_related("family__user", "booking__player"), "activity": c.user.activity.select_related("actor")[:50],
         "reports": c.reports.all(), "fields": c.fields.all(), "rules": c.availability_rules.all(), "packs": c.package_offers.all(),
         "agreements": c.user.legal_acceptances.all(),
@@ -382,8 +382,9 @@ def bookings(request):
                  Col("Coach", lambda b: b.coach.user.get_full_name()), Col("Family", lambda b: b.family.user.get_full_name()),
                  Col("Player", lambda b: b.players_label), Col("Length", "length_minutes"), Col("Location", "location_label"),
                  Col("Status", lambda b: _badge(b.get_status_display(), b.status_tone)), Col("Price", lambda b: money(b.price_cents)),
-                 Col("Fee", lambda b: money(b.fee_cents)), Col("Family paid", lambda b: money(b.total_cents)),
-                 Col("Refunded", lambda b: money(b.refunded_cents) if b.refunded_cents else ""), Col("Coach paid", lambda b: "Yes" if b.paid_out_at else "")],
+                 Col("Platform fee", lambda b: money(b.fee_cents)), Col("Family paid", lambda b: money(b.total_cents)),
+                 Col("Processing", lambda b: money(b.processing_fee_cents)), Col("Refunded", lambda b: money(b.refunded_cents) if b.refunded_cents else ""),
+                 Col("Coach keeps", lambda b: money(b.coach_share_cents))],
     )
 
 
@@ -397,30 +398,22 @@ def booking(request, pk):
             if act == "cancel":
                 refund = request.POST.get("refund")
                 _, msg = services.cancel_booking(b, u, reason=request.POST.get("reason", ""),
-                                                 refund_cents=None if not refund else _cents(refund),
-                                                 cancel_payout=not request.POST.get("pay_coach"))
+                                                 refund_cents=None if not refund else _cents(refund))
                 audit(request, "Cancelled booking", b, details=f"{request.POST.get('reason', '')} {msg}", subject_user=b.family.user)
                 messages.success(request, f"Cancelled. {msg}")
             elif act == "refund":
-                services.owner_refund(b, u, _cents(request.POST.get("amount")), request.POST.get("reason", ""),
-                                      cancel_payout=bool(request.POST.get("cancel_payout")), as_credit=bool(request.POST.get("as_credit")))
+                services.owner_refund(b, u, _cents(request.POST.get("amount")), request.POST.get("reason", ""))
                 audit(request, "Refunded booking", b, details=f"{request.POST.get('amount')} {request.POST.get('reason', '')}", subject_user=b.family.user)
                 messages.success(request, "Refund recorded and the family notified.")
             elif act == "resolve":
                 refund = _cents(request.POST.get("refund"))
-                payout = _cents(request.POST.get("payout"))
-                services.resolve_issue(b, u, refund_cents=refund, coach_payout_cents=payout, as_credit=bool(request.POST.get("as_credit")), note=request.POST.get("note", ""))
-                audit(request, "Resolved reported issue", b, details=f"refund {money(refund)}, coach {money(payout)}; {request.POST.get('note', '')}", subject_user=b.family.user)
+                services.resolve_issue(b, u, refund_cents=refund, note=request.POST.get("note", ""))
+                audit(request, "Resolved reported issue", b, details=f"refund {money(refund)}; {request.POST.get('note', '')}", subject_user=b.family.user)
                 messages.success(request, "Issue resolved.")
             elif act in ("complete", "no_show"):
                 services.mark_complete(b, u, no_show=act == "no_show")
                 audit(request, f"Marked booking {act.replace('_', '-')}", b)
                 messages.success(request, "Updated.")
-            elif act == "pay_now":
-                if b.status in (S.COMPLETED, S.NO_SHOW) and not b.paid_out_at:
-                    services.pay_coach(b)
-                    audit(request, "Released coach payout early", b)
-                    messages.success(request, "Coach payout sent.")
             elif act == "move":
                 new_start = datetime.fromisoformat(request.POST.get("new_start"))
                 new_start = timezone.make_aware(new_start) if timezone.is_naive(new_start) else new_start
@@ -447,9 +440,11 @@ def payments(request):
         request, title="Payments", qs=qs, csv_name="payments", search=["processor_ref", "family__user__email", "family__user__last_name", "coach__user__last_name", "note"],
         filters=[{"name": "kind", "label": "Type", "lookup": "kind", "choices": PaymentTransaction.Kind.choices}],
         date_field="created_at",
-        intro="Charges, platform fees, refunds and coach transfers, each matched to its booking or package.",
+        intro="Direct charges on each player's Stripe account, application fees, refunds and processing owed, each matched to its booking or package.",
         columns=[Col("Date (ET)", lambda t: timezone.localtime(t.created_at).strftime("%Y-%m-%d %H:%M")), Col("Type", "get_kind_display"),
-                 Col("Amount", lambda t: money(t.amount_cents)), Col("Platform fee", lambda t: money(t.fee_cents) if t.fee_cents else ""),
+                 Col("Amount", lambda t: money(t.amount_cents)), Col("Application fee", lambda t: money(t.fee_cents) if t.fee_cents else ""),
+                 Col("Processing", lambda t: money(t.processing_fee_cents) if t.processing_fee_cents else ""),
+                 Col("Player's balance", lambda t: money(t.player_cents) if t.player_cents else ""),
                  Col("Booking", lambda t: f"#{t.booking_id}" if t.booking_id else "", link=lambda t: reverse("owner:booking", args=[t.booking_id]) if t.booking_id else None),
                  Col("Package", lambda t: f"#{t.package_id}" if t.package_id else "", link=lambda t: reverse("owner:package", args=[t.package_id]) if t.package_id else None),
                  Col("Family", lambda t: t.family.user.get_full_name() if t.family else ""), Col("Coach", lambda t: t.coach.user.get_full_name() if t.coach else ""),
@@ -489,14 +484,10 @@ def package(request, pk):
                 amount = services.refund_unused_sessions(p, request.user, request.POST.get("reason", ""))
                 audit(request, "Refunded unused package sessions", p, details=money(amount), subject_user=p.family.user)
                 messages.success(request, f"Refunded {money(amount)}.")
-            elif act == "move":
-                services.move_package(p, get_object_or_404(CoachProfile, pk=request.POST.get("coach")), request.user)
-                audit(request, "Moved package to another coach", p, subject_user=p.family.user)
-                messages.success(request, "Package moved.")
         except (BookingError, ValueError, KeyError) as e:
             messages.error(request, getattr(e, "message", "Please check the form and try again."))
         return redirect(request.path)
-    return render(request, "owner/package.html", {"p": p, "history": p.bookings.order_by("start"), "txns": p.transactions.all(), "coaches": public_coaches()})
+    return render(request, "owner/package.html", {"p": p, "history": p.bookings.order_by("start"), "txns": p.transactions.all()})
 
 
 # ---------------------------------------------------------------- reviews, messages, reports
@@ -535,7 +526,8 @@ def threads(request):
     return listing(
         request, title="Messages", qs=qs, csv_name="threads", search=["family__user__last_name", "family__user__email", "coach__user__last_name", "mentor__user__last_name", "messages__body"],
         intro="Read-only access to every conversation, for safety and disputes. Owners can read any thread (stated in the Terms).",
-        filters=[{"name": "flagged", "label": "Contact info shared", "lookup": "messages__contained_contact_info", "bool": True, "choices": [("yes", "Yes")]}],
+        filters=[{"name": "flagged", "label": "Contact info shared", "lookup": "messages__contained_contact_info", "bool": True, "choices": [("yes", "Yes")]},
+                 {"name": "review", "label": "Off-platform flag", "lookup": "messages__review", "choices": [("open", "To review"), ("warned", "Sender warned"), ("removed", "Account removed")]}],
         row_link=lambda t: reverse("owner:thread", args=[t.pk]),
         columns=[Col("Family", lambda t: t.family.user.get_full_name()), Col("Coach or mentor", lambda t: t.counterpart.user.get_full_name() + (" (mentor)" if t.is_mentorship else "")), Col("Messages", "n"),
                  Col("Last message", lambda t: timezone.localtime(t.last_message_at).strftime("%Y-%m-%d %H:%M") if t.last_message_at else "")],
@@ -583,10 +575,18 @@ def report(request, pk):
 ContentForm = modelform_factory(SiteSettings, fields=["hero_headline", "hero_subhead", "mission_title", "mission_text", "trust_text", "contact_email"],
                                 widgets={"mission_text": forms.Textarea(attrs={"rows": 5})})
 SettingsForm = modelform_factory(SiteSettings, fields=[
-    "platform_fee_pct", "fee_mode", "min_rate_dollars", "max_rate_dollars", "free_cancel_hours", "request_expiry_hours",
-    "default_min_notice_hours", "default_buffer_minutes", "auto_complete_hours", "issue_window_hours", "review_window_days",
-    "coach_cancel_flag_count", "package_sizes", "package_default_expiry_days", "package_max_discount_pct", "service_area_prefixes"],
-    widgets={"service_area_prefixes": forms.Textarea(attrs={"rows": 2}), "fee_mode": forms.RadioSelect})
+    # Dec 6 training prices: built from each player's rate (replaces the old F-07 fee settings)
+    "single_player_share_pct", "package_rate_pct", "small_pack_sessions", "small_pack_discount_pct", "top_package_price_cents",
+    "top_package_discount_pct", "top_package_min_sessions", "top_package_max_sessions", "package_default_expiry_days",
+    "processing_fee_pct", "processing_fee_fixed_cents", "stripe_account_type", "min_rate_dollars", "max_rate_dollars",
+    # booking defaults
+    "free_cancel_hours", "request_expiry_hours", "default_min_notice_hours", "default_buffer_minutes", "auto_complete_hours",
+    "issue_window_hours", "review_window_days", "coach_cancel_flag_count", "service_area_prefixes",
+    # NIL (F-31) and screening (F-12)
+    "nil_threshold_cents", "nil_report_business_days", "screening_valid_days", "references_required",
+    "adverse_action_wait_business_days", "screening_fee_payer", "screening_fee_cents"],
+    widgets={"service_area_prefixes": forms.Textarea(attrs={"rows": 2}), "stripe_account_type": forms.RadioSelect,
+             "screening_fee_payer": forms.RadioSelect})
 from .mentorship import FounderForm  # noqa: E402  (one founder form, with every field)
 FAQForm = modelform_factory(FAQ, fields=["question", "answer", "audience", "order"], widgets={"answer": forms.Textarea(attrs={"rows": 3})})
 LegalForm = modelform_factory(LegalDocument, fields=["title", "summary", "body", "requires_acceptance", "audience"], widgets={"body": forms.Textarea(attrs={"rows": 18})})
@@ -647,8 +647,24 @@ def site_settings(request):
     form = SettingsForm(request.POST or None, instance=site)
     if request.method == "POST" and form.is_valid():
         _save_simple(request, form, "site settings", target=site)
+        pricing = {"single_player_share_pct", "package_rate_pct", "small_pack_sessions", "small_pack_discount_pct", "top_package_price_cents",
+                   "top_package_discount_pct", "top_package_min_sessions", "top_package_max_sessions", "processing_fee_pct", "processing_fee_fixed_cents"}
+        if pricing & set(form.changed_data):
+            n = 0
+            for c in CoachProfile.objects.all():
+                c.sync_packs()
+                n += 1
+            messages.info(request, f"Training packs recalculated for {n} coaches. Packs families already bought keep their price.")
         return redirect(request.path)
-    return render(request, "owner/form_page.html", {"form": form, "title": "Settings", "intro": "Fees, cancellation windows, booking defaults, packages and service area.", "settings_page": True})
+    from bookings.pricing import pack_specs, single_split
+    examples = []
+    for rate in (4000, 6000, 8000):
+        sp = single_split(rate, site)
+        examples.append({"rate": rate, "single": sp, "packs": pack_specs(rate, site)})
+    return render(request, "owner/form_page.html", {
+        "form": form, "title": "Settings", "settings_page": True, "pricing_examples": examples,
+        "intro": "Training prices (Dec 6 formula), booking defaults, NIL and screening. Mentorship plans and the mentorship fee are "
+                 "under Mentorship > Revenue and commission."})
 
 
 @owner_required

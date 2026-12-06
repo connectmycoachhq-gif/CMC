@@ -23,6 +23,39 @@
 
   <section class="card"><h2>Money</h2>
     <table class="price-lines">
+      {% if b.plan_id %}<tr><td>Paid with plan</td><td><a href="{% url 'owner:mentor_plan' b.plan.reference %}">{{ b.plan.reference }}</a> · {{ b.plan.title }}</td></tr>
+        <tr><td>Plan call</td><td>{% if b.plan_call_used %}Uses one of the plan's calls{% else %}Returned to the plan{% endif %}</td></tr>
+      {% elif b.is_intro %}<tr><td>Free intro call</td><td>$0.00{% if b.paid_out_cents %} · {{ b.paid_out_cents|money }} paid to the mentor by ConnectMyCoach{% endif %}</td></tr>
+      {% else %}
+      <tr><td>Family paid (all in)</td><td>{{ b.price_cents|money }}</td></tr>
+      {% for label, v in b.receipt_lines %}<tr><td>&nbsp;&nbsp;{{ label }}</td><td>{{ v|money }}</td></tr>{% endfor %}
+      <tr><td>Application fee charged</td><td>{{ b.application_fee_cents|money }}</td></tr>
+      {% if b.refunded_cents %}<tr><td>Refunded</td><td>-{{ b.refunded_cents|money }} <span class="small muted">({{ b.mentor_refunded_cents|money }} from the mentor's balance, {{ b.commission_refunded_cents|money }} platform fee returned)</span></td></tr>{% endif %}
+      <tr class="total"><td>Platform net</td><td>{{ b.platform_net_cents|money }}</td></tr>
+      <tr><td>Mentor net</td><td>{{ b.mentor_net_cents|money }}</td></tr>
+      <tr><td>Payment</td><td>{{ b.get_payment_status_display }}{% if b.card_last4 %} · {{ b.card_brand }} ••{{ b.card_last4 }}{% endif %}{% if b.payment_ref %} · <code class="small">{{ b.payment_ref }}</code>{% endif %}</td></tr>
+      {% endif %}
+      <tr><td>Parent-visible acknowledged</td><td>{% if b.parent_present_ack %}Yes{% elif b.is_live %}No (booked before Dec 6){% else %}Not a call{% endif %}</td></tr>
+    </table>
+  </section>
+</div>
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Details</h2><dl class="kv">
+    <dt>Mentor</dt><dd><a href="{% url 'owner:mentor' b.mentor.pk %}">{{ b.mentor.display_name }}</a> ({{ b.mentor.get_timezone_display }})</dd>
+    <dt>Family</dt><dd><a href="{% url 'owner:family' b.family.pk %}">{{ b.family.user.get_full_name }}</a> · {{ b.family.user.email }}</dd>
+    <dt>Player</dt><dd>{{ b.player }} · {{ b.player.age_group }}</dd>
+    {% if b.start %}<dt>When</dt><dd>{{ b.start|et:"l, F j, Y g:i A" }} ET ({{ b.duration_minutes }} min) · family's zone {{ b.customer_timezone }}</dd>{% endif %}
+    {% if not b.is_live %}<dt>Turnaround</dt><dd>{{ b.turnaround_days }} days{% if b.due_at %} · due {{ b.due_at|et:"M j, g:i A" }} ET{% endif %}</dd>{% endif %}
+    {% if b.category %}<dt>Category</dt><dd>{{ b.category.name }}</dd>{% endif %}
+    <dt>Meeting</dt><dd>{% if b.meeting_url %}{{ b.meeting_provider|default:"link" }}{% if b.meeting_ref %} · {{ b.meeting_ref }}{% endif %} · <a href="{{ b.meeting_url }}" target="_blank" rel="noopener noreferrer">open</a>{% else %}None{% endif %}</dd>
+    {% if b.goals %}<dt>Goals</dt><dd class="pre">{{ b.goals }}</dd>{% endif %}
+    {% if b.questions %}<dt>Questions</dt><dd class="pre">{{ b.questions }}</dd>{% endif %}
+    {% if b.cancel_reason %}<dt>Cancellation</dt><dd>{{ b.get_cancel_kind_display }} · {{ b.cancel_reason }}</dd>{% endif %}
+  </dl></section>
+
+  <section class="card"><h2>Money</h2>
+    <table class="price-lines">
       <tr><td>Price paid</td><td>{{ b.price_cents|money }}</td></tr>
       <tr><td>Commission ({{ b.commission_pct|floatformat:"-2" }}%)</td><td>{{ b.commission_cents|money }}</td></tr>
       <tr><td>Mentor earnings</td><td>{{ b.mentor_earnings_cents|money }}</td></tr>
@@ -40,20 +73,22 @@
 <div class="grid grid-2 mt-2">
   {% if b.has_open_dispute %}<section class="card"><h2>Resolve the problem</h2><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="resolve">
     <div class="field"><label for="ramount">Refund to the family ($, 0 for none, up to {{ refundable|money }})</label><input id="ramount" type="number" name="amount" min="0" step="0.01" max="{{ refundable|floatformat:0 }}" value="0" inputmode="decimal"></div>
+    {% if b.plan_id %}<label class="check mb-2"><input type="checkbox" name="return_call" value="1"> <span>Return the call to the family's plan</span></label>{% endif %}
     <div class="field"><label for="rnote">Resolution (both sides see this)</label><textarea id="rnote" name="note" rows="3" required></textarea></div>
     <button class="btn">Resolve</button></form></section>{% endif %}
   {% if refundable and not b.has_open_dispute %}<section class="card"><h2>Refund</h2><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="refund">
-    <p class="small">Split in proportion: the mentor's share and the commission are both reduced. If the mentor was already paid, their share is taken back from the next transfer.</p>
+    <p class="small">Refunded from the mentor's Stripe balance. ConnectMyCoach returns its proportional share of the platform fee.</p>
     <div class="field"><label for="amount">Amount ($, up to {{ refundable|money }})</label><input id="amount" type="number" name="amount" min="0.01" step="0.01" inputmode="decimal" required></div>
     <div class="field"><label for="note">Note</label><input id="note" type="text" name="note"></div>
     <button class="btn btn-outline" data-confirm="Send this refund?">Refund</button></form></section>{% endif %}
   {% if b.status in "requested confirmed submitted in_review" %}<section class="card"><h2>Cancel booking</h2><form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="cancel">
-    <div class="field"><label for="camount">Refund ($, leave empty for a full refund)</label><input id="camount" type="number" name="amount" min="0" step="0.01" inputmode="decimal"></div>
+    {% if b.plan_id %}<label class="check mb-2"><input type="checkbox" name="return_call" value="1" checked> <span>Return the call to the family's plan</span></label>
+    {% elif b.is_paid %}<div class="field"><label for="camount">Refund ($, leave empty for a full refund)</label><input id="camount" type="number" name="amount" min="0" step="0.01" inputmode="decimal"></div>{% endif %}
     <div class="field"><label for="cnote">Reason (shared with both sides)</label><input id="cnote" type="text" name="note"></div>
     <button class="btn btn-danger" data-confirm="Cancel this booking?">Cancel booking</button></form></section>{% endif %}
 </div>
 
-<section class="card mt-2"><h2>Ledger</h2><div class="table-wrap"><table class="table"><thead><tr><th>When (ET)</th><th>Type</th><th class="num">Amount</th><th class="num">Commission</th><th class="num">Processing</th><th>Ref</th><th>Note</th></tr></thead><tbody>
+<section class="card mt-2"><h2>Ledger</h2><div class="table-wrap"><table class="table"><thead><tr><th>When (ET)</th><th>Type</th><th class="num">Amount</th><th class="num">Platform fee</th><th class="num">Processing</th><th>Ref</th><th>Note</th></tr></thead><tbody>
   {% for t in txns %}<tr><td>{{ t.created_at|et:"Y-m-d g:i:s A" }}</td><td>{{ t.get_kind_display }}</td><td class="num">{{ t.amount_cents|money }}</td><td class="num">{% if t.fee_cents %}{{ t.fee_cents|money }}{% endif %}</td><td class="num">{% if t.processing_fee_cents %}{{ t.processing_fee_cents|money }}{% endif %}</td><td><code class="small">{{ t.processor_ref }}</code></td><td>{{ t.note }}</td></tr>{% empty %}<tr><td colspan="7" class="muted">No money has moved.</td></tr>{% endfor %}</tbody></table></div></section>
 
 <div class="grid grid-2 mt-2">

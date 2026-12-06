@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% load tz %}
+{% block title %}My mentorship plans · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">
+  <p class="small"><a href="{% url 'mentorship:my' %}">← My Mentorship</a></p>
+  <h1 class="display-3">My plans</h1>
+  <p class="muted">Each plan is a set of {{ plans.0.call_minutes|default:45 }}-minute video calls. Book each call when it suits you. Every call is parent-visible: the link goes only to the parent's account.</p>
+  {% if plans %}<div class="stack">
+    {% for p in plans %}
+    <article class="card">
+      <div class="row-between"><div><h2 class="mb-0">{{ p.title }} with {{ p.mentor.display_name }}</h2>
+        <p class="small muted mb-0">For {{ p.player.first_name }} · {{ p.reference }} · bought {{ p.paid_at|date:"M j, Y" }} for {{ p.price_cents|money }}</p></div>
+        <div class="right"><span class="badge {% if p.is_usable %}badge-ok{% else %}badge-muted{% endif %}">{% if p.is_usable %}{{ p.calls_left }} of {{ p.calls_total }} calls left{% else %}{{ p.get_status_display }}{% endif %}</span>
+          {% if p.status == "active" %}<div class="small muted">Use by {{ p.expires_at|date:"M j, Y" }}</div>{% endif %}</div></div>
+      {% if p.upcoming %}<ul class="mt-1 mb-1">{% timezone tz %}{% for b in p.upcoming %}<li><a href="{{ b.get_absolute_url }}">{{ b.title }}</a> · {{ b.start|date:"D M j, g:i A" }} · {{ b.get_status_display }}</li>{% endfor %}{% endtimezone %}</ul>{% endif %}
+      <details class="small mt-1"><summary>Receipt</summary><table class="price-lines">{% for label, v in p.receipt_lines %}<tr><td>{{ label }}</td><td>{{ v|money }}</td></tr>{% endfor %}<tr class="total"><td>Total paid</td><td>{{ p.price_cents|money }}</td></tr>{% if p.refunded_cents %}<tr><td>Refunded</td><td>−{{ p.refunded_cents|money }}</td></tr>{% endif %}</table></details>
+      {% if p.is_usable %}<a class="btn mt-1" href="{% url 'mentorship:plan_book' p.reference %}">Book a call {% include "core/_icon.html" with name="arrow" cls="icon-arrow" %}</a>{% endif %}
+    </article>
+    {% endfor %}</div>
+  {% else %}<div class="empty"><p class="mb-1"><strong>No plans yet.</strong></p><p class="mb-0">Start with a free intro call, then choose a 4 or 8-call plan. <a href="{% url 'mentorship:marketplace' %}">Find a mentor</a></p></div>{% endif %}
+</div>
+{% endblock %}

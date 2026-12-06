@@ -57,16 +57,16 @@ class SiteSettings(models.Model):
 
     # ----- Mentorship marketplace -----
     mentor_commission_pct = models.DecimalField(
-        "Mentorship platform commission (%)", max_digits=4, decimal_places=2, default=Decimal("30"),
-        validators=[MinValueValidator(Decimal("25")), MaxValueValidator(Decimal("30"))],
-        help_text="Share of every mentorship payment the platform keeps: 25 to 30%. The mentor earns the rest. "
-                  "Applies to new bookings; existing bookings keep the rate they were booked at.",
+        "Mentorship platform fee (%)", max_digits=4, decimal_places=2, default=Decimal("40"),
+        validators=[MinValueValidator(Decimal("10")), MaxValueValidator(Decimal("50"))],
+        help_text="Taken as the application fee on every mentorship payment (Dec 6: 40%). The player keeps the rest. "
+                  "Applies to new purchases; existing ones keep the rate they were bought at.",
     )
     processing_fee_pct = models.DecimalField(
         "Card processing fee (%)", max_digits=4, decimal_places=2, default=Decimal("2.90"),
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("10"))],
-        help_text="What the payment provider charges per payment (Stripe's US card rate is 2.9% + 30¢). "
-                  "Recorded separately from the commission and paid by the platform out of its commission.",
+        help_text="What Stripe charges per payment (US cards: 2.9% + 30¢; confirm current pricing). With direct charges Stripe "
+                  "takes it on the player's account; for training it comes out of the platform fee, never the player's rate.",
     )
     processing_fee_fixed_cents = models.PositiveIntegerField("Card processing fee per payment (cents)", default=30)
     mentor_min_price_dollars = models.PositiveIntegerField("Lowest price a mentor may charge ($)", default=10)
@@ -79,6 +79,87 @@ class SiteSettings(models.Model):
         "Mentors need a clear background check before approval", default=True,
         help_text="Mentors meet minors on video calls, so this is on by default.",
     )
+
+    # ----- Dec 6: payments (Stripe Connect direct charges) -----
+    class AccountType(models.TextChoices):
+        STANDARD = "standard", "Standard (recommended in the Dec 6 summary)"
+        EXPRESS = "express", "Express"
+
+    class ProcessingFrom(models.TextChoices):
+        PLAYER = "player", "From the player's share (matches the Dec 6 mentorship numbers)"
+        PLATFORM = "platform", "From the platform fee (same rule as training)"
+
+    stripe_account_type = models.CharField(
+        "Connected account type", max_length=10, choices=AccountType.choices, default=AccountType.STANDARD,
+        help_text="Confirm Stripe's current Connect pricing and the account type before launch. With Standard accounts "
+                  "the player is responsible for refunds that leave their Stripe balance negative.")
+
+    # ----- Dec 6: training prices, built from each player's rate -----
+    single_player_share_pct = models.DecimalField(
+        "Player's share of a single session (%)", max_digits=5, decimal_places=2, default=Decimal("80"),
+        validators=[MinValueValidator(Decimal("50")), MaxValueValidator(Decimal("95"))],
+        help_text="The family price is the player's rate divided by this, rounded up to a whole dollar: a $60 rate at 80% is $75.")
+    package_rate_pct = models.DecimalField(
+        "Player's pay per pack session (% of their rate)", max_digits=5, decimal_places=2, default=Decimal("75"),
+        validators=[MinValueValidator(Decimal("40")), MaxValueValidator(Decimal("100"))],
+        help_text="A $60 rate at 75% is a $45 package rate.")
+    small_pack_sessions = models.PositiveSmallIntegerField(
+        "Small pack: sessions", default=5, validators=[MinValueValidator(2), MaxValueValidator(12)])
+    small_pack_discount_pct = models.DecimalField(
+        "Small pack: discount on the single price (%)", max_digits=5, decimal_places=2, default=Decimal("12"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("40"))],
+        help_text="Then rounded to the nearest price ending in 9: 5 x $75 less 12% is $330, shown as $329.")
+    top_package_price_cents = models.PositiveIntegerField(
+        "Top package price (cents, fixed)", default=59900, validators=[MinValueValidator(10000)],
+        help_text="Fixed for everyone ($599 in the Dec 6 summary). The number of sessions scales from each player's rate.")
+    top_package_discount_pct = models.DecimalField(
+        "Top package: discount per session (%)", max_digits=5, decimal_places=2, default=Decimal("20"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("50"))],
+        help_text="Sets the session count: the top price divided by the single price less this discount. $599 / ($75 less 20%) = 10 sessions.")
+    top_package_min_sessions = models.PositiveSmallIntegerField(
+        "Top package: fewest sessions", default=6, help_text="Players whose rate gives fewer sessions don't get a top package.")
+    top_package_max_sessions = models.PositiveSmallIntegerField("Top package: most sessions", default=20)
+
+    # ----- Dec 6: mentorship plans (F-29) -----
+    mentor_call_minutes = models.PositiveSmallIntegerField("Mentorship call length (minutes)", default=45)
+    mentor_plan_small_calls = models.PositiveSmallIntegerField("Smaller plan: calls", default=4)
+    mentor_plan_small_price_cents = models.PositiveIntegerField("Smaller plan: price (cents)", default=19900)
+    mentor_plan_large_calls = models.PositiveSmallIntegerField("Larger plan: calls", default=8)
+    mentor_plan_large_price_cents = models.PositiveIntegerField("Larger plan: price (cents)", default=34900)
+    mentor_plan_expiry_days = models.PositiveIntegerField("Plan calls expire after (days)", default=120)
+    mentor_processing_from = models.CharField(
+        "Mentorship card processing comes", max_length=10, choices=ProcessingFrom.choices, default=ProcessingFrom.PLAYER,
+        help_text="The Dec 6 figures (~$28 and ~$25 a call) take processing from the player's 60%. Training never does: "
+                  "please confirm which rule mentorship should follow.")
+    mentor_intro_enabled = models.BooleanField("Offer a free intro call", default=True)
+    mentor_intro_minutes = models.PositiveSmallIntegerField("Intro call length (minutes)", default=20)
+    mentor_intro_pay_cents = models.PositiveIntegerField(
+        "Platform pays the player per intro call (cents)", default=0,
+        help_text="Open question in the Dec 6 summary: 0 = unpaid, or e.g. 1500 for $15 paid by the platform after the call.")
+    mentor_film_reviews_enabled = models.BooleanField(
+        "Mentors may also sell written film reviews", default=True,
+        help_text="Async reviews of uploaded footage, priced by the mentor, with the same platform fee. Turn off to sell calls only.")
+
+    # ----- Dec 6: NIL (F-31) -----
+    nil_threshold_cents = models.PositiveIntegerField(
+        "NIL reporting threshold (cents)", default=60000,
+        help_text="When one family's payments to one player reach this, the player and owner are told a NIL Go report is due.")
+    nil_report_business_days = models.PositiveSmallIntegerField("NIL Go report due within (business days)", default=5)
+
+    # ----- Dec 6: screening (F-12) -----
+    class ScreeningPayer(models.TextChoices):
+        PLATFORM = "platform", "ConnectMyCoach pays"
+        PLAYER = "player", "The player pays"
+
+    screening_valid_days = models.PositiveIntegerField("Screening is re-checked every (days)", default=365)
+    references_required = models.PositiveSmallIntegerField("References required", default=2, validators=[MaxValueValidator(5)])
+    adverse_action_wait_business_days = models.PositiveSmallIntegerField(
+        "Wait after a pre-adverse notice (business days)", default=5,
+        help_text="Time the player has to dispute the report before a final adverse action can be sent. Counsel to confirm.")
+    screening_fee_payer = models.CharField(
+        "Who pays for background checks", max_length=10, choices=ScreeningPayer.choices, default=ScreeningPayer.PLATFORM,
+        help_text="Open question in the Dec 6 summary.")
+    screening_fee_cents = models.PositiveIntegerField("Background check fee charged to the player (cents)", default=0)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

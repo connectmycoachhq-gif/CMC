@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Background check · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section" style="max-width:760px">
+  <p class="small"><a href="{% url 'compliance:screening' %}">← Back to screening</a></p>
+  <p class="eyebrow">Background check · step {{ step_no }} of 4</p>
+  {% if step == "disclosure" %}
+    <h1>{{ doc.title|default:"Background check disclosure" }}</h1>
+    <p class="muted">This disclosure is shown on its own, as the Fair Credit Reporting Act requires. Please read it before you continue.</p>
+    <div class="card"><div style="white-space:pre-wrap">{{ doc.body }}</div></div>
+    <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="step" value="disclosure"><button class="btn btn-lg">I have read the disclosure</button></form>
+
+  {% elif step == "consent" %}
+    <h1>Authorization</h1>
+    <div class="card"><p>I authorize ConnectMyCoach to obtain a consumer report about me from {{ a.get_bg_provider_display }}, now and once a year while I coach or mentor on ConnectMyCoach, for the purpose of deciding whether I can work with youth players on the platform.</p>
+      <p class="small muted mb-0">Placeholder wording for the MVP: counsel to confirm the authorization and any state-specific notices before launch.</p></div>
+    <form method="post" class="form card mt-2">{% csrf_token %}<input type="hidden" name="step" value="consent">
+      <label class="check"><input type="checkbox" name="authorize" value="1"> <span>I authorize the background check described above</span></label>
+      <div class="field mt-1"><label for="signed_name">Type your full legal name to sign</label><input id="signed_name" type="text" name="signed_name" autocomplete="name" placeholder="{{ user.get_full_name }}"></div>
+      <button class="btn btn-lg">Sign authorization</button></form>
+
+  {% elif step == "rights" %}
+    <h1>{{ doc.title|default:"A Summary of Your Rights Under the FCRA" }}</h1>
+    <div class="card"><div style="white-space:pre-wrap">{{ doc.body }}</div></div>
+    <form method="post" class="mt-2">{% csrf_token %}<input type="hidden" name="step" value="rights"><button class="btn btn-lg">I have received the Summary of Rights</button></form>
+
+  {% else %}
+    <h1>Order your background check</h1>
+    <div class="card"><dl class="kv"><dt>Provider</dt><dd>{{ provider.label }}</dd>
+      <dt>Covers</dt><dd>Criminal records and the national sex-offender registry</dd>
+      <dt>Authorization</dt><dd>Signed as {{ a.bg_consent_name }} on {{ a.bg_consent_at|date:"M j, Y" }}</dd>
+      <dt>Cost to you</dt><dd>{% if fee %}{{ fee|money }}{% else %}Nothing. ConnectMyCoach pays.{% endif %}</dd></dl>
+      {% if provider.name == "simulated" %}<p class="test-note small mb-0">Test mode: no real check runs. The result is recorded by ConnectMyCoach on your record, the way the provider's update would arrive.</p>{% endif %}</div>
+    <form method="post" class="form card mt-2">{% csrf_token %}<input type="hidden" name="step" value="order">
+      {% if fee %}<h2>Payment</h2>
+        {% if test_mode %}<p class="test-note">Test mode: use 4242 4242 4242 4242, any future date and any CVC.</p>{% endif %}
+        <div class="field"><label for="cc">Card number</label><input id="cc" type="text" name="card_number" inputmode="numeric" autocomplete="cc-number" value="{% if test_mode %}4242 4242 4242 4242{% endif %}"></div>
+        <div class="form-row"><div class="field"><label for="exp">Expiry (MM/YY)</label><input id="exp" type="text" name="card_exp" inputmode="numeric" autocomplete="cc-exp" value="{% if test_mode %}12/30{% endif %}"></div>
+          <div class="field"><label for="cvc">Security code</label><input id="cvc" type="text" name="card_cvc" inputmode="numeric" autocomplete="cc-csc" value="{% if test_mode %}123{% endif %}"></div></div>
+        <p class="small muted">Card details go straight to our payment processor and are never stored by ConnectMyCoach.</p>{% endif %}
+      <button class="btn btn-lg">{% if fee %}Pay {{ fee|money }} and order{% else %}Order background check{% endif %}</button></form>
+  {% endif %}
+</div>
+{% endblock %}

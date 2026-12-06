@@ -1,0 +1,39 @@
+<!doctype html>{% load cmc %}
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIL disclosure · {{ a.user.get_full_name }}</title>
+<style>
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #17202a; max-width: 880px; margin: 32px auto; padding: 0 20px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; } h2 { font-size: 1.1rem; margin: 28px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #d9dee3; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; } .muted { color: #5b6670; } .note { font-size: .85rem; color: #5b6670; border-top: 1px solid #d9dee3; padding-top: 12px; margin-top: 28px; }
+  .actions { margin-bottom: 20px; } @media print { .actions { display: none; } body { margin: 0; } }
+</style></head><body>
+<p class="actions"><button onclick="window.print()">Print or save as PDF</button> · <a href="{% if back %}{{ back }}{% else %}{% url 'compliance:nil' %}{% endif %}">Back</a></p>
+<h1>NIL activity disclosure</h1>
+<p class="muted">Prepared {{ generated|date:"F j, Y" }} by ConnectMyCoach for the player's school compliance office.</p>
+<table>
+  <tr><th style="width:220px">Player</th><td>{{ a.user.get_full_name }}</td></tr>
+  <tr><th>School</th><td>{{ a.school|default:"—" }}{% if a.conference %} ({{ a.conference }}){% endif %}</td></tr>
+  <tr><th>Status</th><td>{{ a.get_playing_status_display }}</td></tr>
+  <tr><th>School confirmation</th><td>{{ a.get_school_clearance_display }}{% if a.school_confirmation_on %}, {{ a.school_confirmation_on|date:"M j, Y" }}{% endif %}</td></tr>
+  <tr><th>Activities</th><td>{% if a.coach_profile %}Private soccer training sessions{% endif %}{% if a.coach_profile and a.mentor_profile %}; {% endif %}{% if a.mentor_profile %}Mentorship video calls and film reviews{% endif %}</td></tr>
+  <tr><th>Paid through</th><td>The player's own Stripe account (families pay the player directly; ConnectMyCoach takes a platform fee)</td></tr>
+  <tr><th>Total paid by families</th><td>{{ gross|money }} after refunds</td></tr>
+</table>
+
+<h2>Totals by paying family</h2>
+<table><thead><tr><th>Family</th><th class="num">Total</th><th>NIL Go</th></tr></thead><tbody>
+{% for fam, total, flag in totals %}<tr><td>{{ fam.user.get_full_name }}</td><td class="num">{{ total|money }}</td><td>{% if flag %}{{ flag.get_status_display }}{% if flag.report_ref %} ({{ flag.report_ref }}, {{ flag.reported_on|date:"M j, Y" }}){% endif %}{% elif total >= threshold %}Report due{% else %}Below {{ threshold|money }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="3" class="muted">No payments.</td></tr>{% endfor %}</tbody></table>
+
+<h2>Reportable events</h2>
+<table><thead><tr><th>Raised</th><th>Family</th><th>Reason</th><th class="num">Amount</th><th>Due</th><th>Status</th></tr></thead><tbody>
+{% for f in flags %}<tr><td>{{ f.triggered_at|date:"M j, Y" }}</td><td>{{ f.family.user.get_full_name }}</td><td>{{ f.get_reason_display }}</td><td class="num">{{ f.total_cents|money }}</td><td>{{ f.due_on|date:"M j, Y" }}</td><td>{{ f.get_status_display }}{% if f.report_ref %} · {{ f.report_ref }}{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody></table>
+
+<h2>Payment detail</h2>
+<table><thead><tr><th>Date</th><th>Type</th><th>Family</th><th class="num">Family paid</th><th class="num">Platform fee</th></tr></thead><tbody>
+{% for t in rows %}{% if t.kind == "charge" or t.kind == "refund" %}<tr><td>{{ t.created_at|date:"Y-m-d" }}</td><td>{{ t.get_kind_display }}</td><td>{% if t.family %}{{ t.family.user.get_full_name }}{% endif %}</td><td class="num">{% if t.kind == "refund" %}-{% endif %}{{ t.amount_cents|money }}</td><td class="num">{% if t.kind == "refund" %}-{% endif %}{{ t.fee_cents|money }}</td></tr>{% endif %}
+{% empty %}<tr><td colspan="5" class="muted">No payments.</td></tr>{% endfor %}</tbody></table>
+<p class="note">Generated from ConnectMyCoach's payment records. Format to be confirmed with school compliance offices; this document is not legal or tax advice.</p>
+</body></html>

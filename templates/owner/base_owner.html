@@ -9,12 +9,15 @@
     <a href="{% url 'owner:families' %}" class="{% active '/owner/families' %}">Families</a>
     <a href="{% url 'owner:players' %}" class="{% active '/owner/players' %}">Players</a>
     <a href="{% url 'owner:coaches' %}" class="{% active '/owner/coaches' %}">Coaches</a>
+    <a href="{% url 'owner:athletes' %}" class="{% active '/owner/athletes' %}">Screening and clearance</a>
+    <a href="{% url 'owner:nil' %}" class="{% active '/owner/nil' %}">NIL reports</a>
     <span class="group">Activity</span>
     <a href="{% url 'owner:bookings' %}" class="{% active '/owner/bookings' %}">Bookings</a>
     <a href="{% url 'owner:payments' %}" class="{% active '/owner/payments' %}">Payments</a>
     <a href="{% url 'owner:packages' %}" class="{% active '/owner/packages' %}">Packages</a>
     <a href="{% url 'owner:reviews' %}" class="{% active '/owner/reviews' %}">Reviews</a>
-    <a href="{% url 'owner:threads' %}" class="{% active '/owner/messages' %}">Messages</a>
+    <a href="{% url 'owner:threads' %}" class="{% if request.path == '/owner/messages/' %}is-active{% endif %}">Messages</a>
+    <a href="{% url 'owner:flagged_messages' %}" class="{% active '/owner/messages/flagged' %}">Flagged messages{% if owner_flag_count %}<span class="badge-dot">{{ owner_flag_count }}</span>{% endif %}</a>
     <a href="{% url 'owner:reports' %}" class="{% active '/owner/reports' %}">Reports</a>
     <span class="group">Mentorship</span>
     <a href="{% url 'owner:mentorship' %}" class="{% if request.path == '/owner/mentorship/' %}is-active{% endif %}">Revenue and commission</a>

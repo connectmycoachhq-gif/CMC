@@ -59,11 +59,12 @@ def auto_complete(now, site):
     return n
 
 
-def release_payouts(now):
+def pay_intro_calls(now):
+    """Retry platform-paid intro calls whose transfer hasn't gone through yet (only when Settings pays for intros)."""
     n = 0
-    due = B.objects.filter(payout_status=B.PayoutStatus.PENDING, payout_hold_until__lte=now, status__in=[S.COMPLETED, S.CANCELLED])
+    due = B.objects.filter(status=S.COMPLETED, package__kind="intro", payout_status=B.PayoutStatus.NOT_DUE)
     for b in due:
-        if services.pay_mentor(b):
+        if services.pay_intro_call(b):
             n += 1
     return n
 
@@ -74,5 +75,6 @@ def run_all(now, site):
         "mentorship_requests_expired": expire_requests(now),
         "mentorship_reminders_sent": send_reminders(now),
         "mentorship_auto_completed": auto_complete(now, site),
-        "mentorship_payouts_sent": release_payouts(now),
+        "mentorship_intro_calls_paid": pay_intro_calls(now),
+        "mentorship_plans_closed": services.close_expired_plans(),
     }

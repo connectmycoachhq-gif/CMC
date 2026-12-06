@@ -21,8 +21,8 @@
   {% endif %}
 
   <div class="grid grid-3 mb-3">
-    <div class="stat"><p class="label">Paid to you, all time</p><p class="value">{{ earned|money }}</p><p class="delta">{{ this_month|money }} this month</p></div>
-    <div class="stat"><p class="label">On the way</p><p class="value">{{ pending|money }}</p><p class="delta">Paid 48 hours after each session is complete</p></div>
+    <div class="stat"><p class="label">Paid to your Stripe account</p><p class="value">{{ earned|money }}</p><p class="delta">{{ this_month|money }} this month, after refunds</p></div>
+    <div class="stat"><p class="label">Requests on hold</p><p class="value">{{ pending|money }}</p><p class="delta">Charged to the family when you accept</p></div>
     <div class="stat"><p class="label">Rating</p><p class="value">{% if coach.rating_count %}{{ coach.rating_avg|floatformat:1 }} ★{% else %}New{% endif %}</p><p class="delta">{{ coach.rating_count }} review{{ coach.rating_count|pluralize }}</p></div>
   </div>
 

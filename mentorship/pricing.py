@@ -1,10 +1,14 @@
-"""Mentorship money maths. Server-side only: prices come from the mentor's package, never from the browser.
+"""Mentorship money maths (F-29, Dec 6). Server-side only: prices come from Settings or the mentor's film-review
+package, never from the browser.
 
-Example at the default 30% commission: a $100 package -> family pays $100, platform keeps $30, mentor earns $70.
-Card processing (e.g. 2.9% + 30c) is recorded separately and paid by the platform out of its commission.
+Every payment is a Stripe direct charge on the mentor's own connected account with a platform fee of 40%
+(Settings) as the application fee. By default card processing comes out of the mentor's share, which is what
+the Dec 6 figures assume: a $199 4-call plan pays the mentor about $28 a call and a $349 8-call plan about $25.
+The owner can switch mentorship to the training rule (processing out of the platform fee) in Settings.
 """
 from decimal import ROUND_HALF_UP, Decimal
 
+from bookings.pricing import processing_fee, refund_split
 from core.models import SiteSettings
 
 
@@ -14,45 +18,49 @@ def _round(value):
 
 def split(price_cents, commission_pct):
     """(commission_cents, mentor_earnings_cents) for a price at a commission percentage."""
-    if price_cents <= 0:
-        raise ValueError("Price must be positive")
+    if price_cents < 0:
+        raise ValueError("Price can't be negative")
     commission = _round(Decimal(price_cents) * Decimal(commission_pct) / 100)
     return commission, price_cents - commission
 
 
-def processing_fee(price_cents, site=None):
-    site = site or SiteSettings.get()
-    return _round(Decimal(price_cents) * Decimal(site.processing_fee_pct) / 100) + site.processing_fee_fixed_cents
-
-
-def quote(package, site=None):
+def direct_split(price_cents, site=None):
+    """Everything a mentorship charge needs: the commission, the receipt lines and the application fee."""
     site = site or SiteSettings.get()
     pct = Decimal(site.mentor_commission_pct)
-    commission, earnings = split(package.price_cents, pct)
+    commission, earnings = split(price_cents, pct)
+    proc = processing_fee(price_cents, site)
+    from_platform = site.mentor_processing_from == SiteSettings.ProcessingFrom.PLATFORM
+    platform_fee = max(commission - proc, 0) if from_platform else commission
     return {
-        "price_cents": package.price_cents,
+        "price_cents": price_cents,
         "commission_pct": pct,
         "commission_cents": commission,
         "mentor_earnings_cents": earnings,
-        "processing_fee_cents": processing_fee(package.price_cents, site),
+        "processing_fee_cents": proc,
+        "platform_fee_cents": platform_fee,
+        "application_fee_cents": platform_fee,
+        "processing_from_platform": from_platform,
+        "mentor_net_cents": price_cents - platform_fee - proc,
     }
 
 
-def refund_split(booking, amount):
-    """Split a refund between the mentor's earnings and the platform's commission in proportion to the original split."""
-    remaining = booking.price_cents - booking.refunded_cents
-    if amount <= 0 or amount > remaining:
-        raise ValueError("Refund amount out of range")
-    mentor_left = booking.mentor_earnings_cents - booking.mentor_refunded_cents
-    commission_left = booking.commission_cents - booking.commission_refunded_cents
-    if amount == remaining:
-        return mentor_left, commission_left
-    mentor_part = min(_round(Decimal(amount) * booking.mentor_earnings_cents / booking.price_cents), mentor_left)
-    commission_part = amount - mentor_part
-    if commission_part > commission_left:
-        commission_part = commission_left
-        mentor_part = amount - commission_part
-    return mentor_part, commission_part
+def quote(package, site=None):
+    q = direct_split(package.price_cents, site)
+    if package.calls:
+        q["per_call_cents"] = q["mentor_net_cents"] // package.calls
+    return q
+
+
+def refund_amounts(obj, amount, fee_refunded=0):
+    """(application_fee_refund, processing_credit, mentor_cost) for a refund on a booking or plan.
+
+    The platform returns its proportional share of the application fee. Under the training rule it also
+    covers the processing Stripe keeps (as processing credit when the fee left can't); under the default
+    mentorship rule processing stays with the mentor's share.
+    """
+    proc = obj.processing_fee_cents if obj.processing_from_platform else 0
+    return refund_split(obj.price_cents, obj.platform_fee_cents, proc, obj.application_fee_cents - fee_refunded, amount)
 
 
 def dollars(cents):

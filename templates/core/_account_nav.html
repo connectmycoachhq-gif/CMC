@@ -6,11 +6,13 @@
   <a href="{% url 'mentorship:my' %}" class="{% active '/mentorship/my' %}">Mentorship</a>
   {% elif user.is_coach %}
   <a href="{% url 'coaches:edit_profile' %}" class="{% active '/coach/' %}">Profile and settings</a>
-  {% if user.coach.slug %}<a href="{% url 'coaches:profile' user.coach.slug %}">View public profile</a>{% endif %}
+  {% if user.coach.slug %}<a href="{{ user.coach.get_absolute_url }}">View public profile</a>{% endif %}
   {% if user.mentor_profile %}<a href="{% url 'mentorship:mentor_home' %}" class="{% active '/mentor/' %}">Mentor dashboard</a>{% endif %}
   {% elif user.is_mentor %}
   <a href="{% url 'mentorship:mentor_home' %}" class="{% if request.path == '/mentor/' %}is-active{% endif %}">Mentor dashboard</a>
   {% endif %}
+  {% if user.is_coach or user.mentor_profile %}<a href="{% url 'compliance:screening' %}" class="{% active '/athlete/screening' %}">Screening</a>
+  <a href="{% url 'compliance:nil' %}" class="{% active '/athlete/nil' %}">NIL</a>{% endif %}
   <a href="{% url 'messaging:inbox' %}" class="{% active '/messages' %}">Messages{% if unread_messages %}<span class="badge-dot">{{ unread_messages }}</span>{% endif %}</a>
   <a href="{% url 'accounts:account' %}" class="{% active '/account' %}">Account</a>
   {% if not viewing_as %}<form method="post" action="{% url 'accounts:logout' %}" class="subnav-form">{% csrf_token %}<button type="submit">Log out</button></form>{% endif %}

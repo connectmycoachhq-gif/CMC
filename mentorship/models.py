@@ -180,7 +180,7 @@ class MentorProfile(models.Model):
         super().save(*args, **kwargs)
 
     def get_absolute_url(self):
-        return reverse("mentorship:profile", args=[self.slug])
+        return reverse("mentorship:profile", args=[self.url_key])
 
     @property
     def display_name(self):
@@ -192,7 +192,8 @@ class MentorProfile(models.Model):
 
     @property
     def is_public(self):
-        return self.status == self.Status.APPROVED and self.user.is_active and not self.user.deleted_at
+        return (self.status == self.Status.APPROVED and self.user.is_active and not self.user.deleted_at
+                and self.athlete.can_list("mentorship"))
 
     @property
     def division_short(self):
@@ -222,9 +223,39 @@ class MentorProfile(models.Model):
     def initials(self):
         return ((self.user.first_name[:1] + self.user.last_name[:1]) or "M").upper()
 
+    # ----- anonymous profiles (F-04, F-13, F-30) -----
+    @property
+    def is_anonymous(self):
+        """Current players without written school clearance appear credential-only: no name, photo or school."""
+        return not self.athlete.is_named
+
+    @property
+    def url_key(self):
+        return f"p-{self.athlete.public_ref}" if self.is_anonymous else self.slug
+
+    @property
+    def call_name(self):
+        """How public pages refer to the player in a sentence: their first name, or "this mentor" when anonymous."""
+        return "this mentor" if self.is_anonymous else self.first_name
+
+    @property
+    def school_line(self):
+        """The school, or the conference only for anonymous profiles."""
+        return (self.athlete.conference or "college soccer") if self.is_anonymous else self.college
+
+    @property
+    def listing_name(self):
+        return self.athlete.credential_line if self.is_anonymous else self.display_name
+
+    @property
+    def athlete(self):
+        from compliance.services import athlete_for
+        return athlete_for(self.user)
+
     @property
     def can_be_paid(self):
-        return bool(self.payouts_enabled and self.stripe_account_id)
+        """Payments are direct charges on the player's own Stripe account (shared with their coach profile)."""
+        return self.athlete.can_take_payments
 
     @property
     def free_cancel_hours(self):
@@ -258,19 +289,34 @@ class MentorCredential(models.Model):
         return self.title
 
 
+def _new_plan_ref():
+    return "P" + secrets.token_hex(4).upper()[:7]
+
+
 class MentorPackage(models.Model):
-    """Something a mentor sells: a 30 or 60 minute live session, or a specialized package (live or async)."""
+    """What families can buy from a mentor (F-29, Dec 6).
+
+    Platform-set, the same for every mentor and kept in step with Settings by `services.sync_catalog`:
+      intro  - a free 20-minute intro call, once per family per mentor
+      plan   - a plan of 45-minute video calls (4 calls $199, 8 calls $349) on recruiting, college life and film
+    Mentor-set, optional (owner toggle): written film reviews of uploaded footage ("specialized", async).
+    The 30 and 60-minute sessions mentors priced themselves before Dec 6 are retired.
+    """
 
     class Kind(models.TextChoices):
-        LIVE_30 = "live_30", "30-Minute Mentorship Session"
-        LIVE_60 = "live_60", "60-Minute Mentorship Session"
-        SPECIALIZED = "specialized", "Specialized package"
+        INTRO = "intro", "Free intro call"
+        PLAN = "plan", "Call plan"
+        LIVE_30 = "live_30", "30-Minute Mentorship Session (retired)"
+        LIVE_60 = "live_60", "60-Minute Mentorship Session (retired)"
+        SPECIALIZED = "specialized", "Film review"
+
+    PLATFORM_KINDS = ("intro", "plan")
 
     class Format(models.TextChoices):
         LIVE = "live", "Live video session"
         ASYNC = "async", "Video or written review (no meeting)"
 
-    DURATIONS = [(30, "30 minutes"), (45, "45 minutes"), (60, "60 minutes"), (90, "90 minutes")]
+    DURATIONS = [(20, "20 minutes"), (30, "30 minutes"), (45, "45 minutes"), (60, "60 minutes"), (90, "90 minutes")]
 
     mentor = models.ForeignKey(MentorProfile, on_delete=models.CASCADE, related_name="packages")
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.SPECIALIZED)
@@ -286,6 +332,7 @@ class MentorPackage(models.Model):
         help_text="For reviews: how many days after the footage arrives you will deliver.",
     )
     accepts_footage = models.BooleanField("Player sends footage", default=False)
+    calls = models.PositiveSmallIntegerField(null=True, blank=True, help_text="Calls in a plan")
     price_cents = models.PositiveIntegerField()
     is_active = models.BooleanField("Available to book", default=True)
     order = models.PositiveIntegerField(default=0)
@@ -295,12 +342,14 @@ class MentorPackage(models.Model):
     class Meta:
         ordering = ["order", "price_cents", "id"]
         constraints = [
-            models.CheckConstraint(condition=Q(price_cents__gt=0), name="mentor_package_price_positive"),
+            models.CheckConstraint(condition=Q(price_cents__gt=0) | Q(kind="intro"), name="mentor_package_price_positive"),
             models.CheckConstraint(
                 condition=Q(format="async", turnaround_days__isnull=False) | Q(format="live", duration_minutes__isnull=False),
                 name="mentor_package_format_fields",
             ),
-            models.UniqueConstraint(fields=["mentor", "kind"], condition=~Q(kind="specialized"), name="mentor_one_core_session_each"),
+            models.CheckConstraint(condition=~Q(kind="plan") | Q(calls__gte=2), name="mentor_plan_has_calls"),
+            models.UniqueConstraint(fields=["mentor", "kind"], condition=~Q(kind__in=["specialized", "plan"]), name="mentor_one_core_session_each"),
+            models.UniqueConstraint(fields=["mentor", "calls"], condition=Q(kind="plan"), name="mentor_one_plan_per_size"),
         ]
 
     def __str__(self):
@@ -316,9 +365,92 @@ class MentorPackage(models.Model):
 
     @property
     def length_label(self):
+        if self.kind == self.Kind.PLAN:
+            return f"{self.calls} x {self.duration_minutes} min calls"
         if self.is_live:
             return f"{self.duration_minutes} min live"
         return f"{self.turnaround_days}-day turnaround"
+
+    @property
+    def is_intro(self):
+        return self.kind == self.Kind.INTRO
+
+    @property
+    def is_plan(self):
+        return self.kind == self.Kind.PLAN
+
+    @property
+    def per_call_cents(self):
+        return self.price_cents // self.calls if self.calls else self.price_cents
+
+
+class MentorPlan(models.Model):
+    """F-29: a plan of calls bought up front with one direct charge on the mentor's Stripe account.
+    Each call is then booked against the plan; unused calls can be refunded from the mentor's balance."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        REFUNDED = "refunded", "Unused calls refunded"
+        CLOSED = "closed", "Closed"
+
+    reference = models.CharField(max_length=10, unique=True, default=_new_plan_ref, editable=False)
+    idempotency_key = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
+    family = models.ForeignKey("accounts.FamilyProfile", on_delete=models.PROTECT, related_name="mentor_plans")
+    player = models.ForeignKey("accounts.Player", on_delete=models.PROTECT, related_name="mentor_plans")
+    mentor = models.ForeignKey(MentorProfile, on_delete=models.PROTECT, related_name="plans")
+    package = models.ForeignKey(MentorPackage, on_delete=models.PROTECT, related_name="plan_purchases")
+    title = models.CharField(max_length=100)
+    calls_total = models.PositiveSmallIntegerField()
+    call_minutes = models.PositiveSmallIntegerField()
+    price_cents = models.PositiveIntegerField()
+    commission_pct = models.DecimalField(max_digits=4, decimal_places=2)
+    platform_fee_cents = models.PositiveIntegerField(help_text="Platform fee (receipt line)")
+    processing_fee_cents = models.PositiveIntegerField(default=0)
+    processing_from_platform = models.BooleanField(default=False)
+    application_fee_cents = models.PositiveIntegerField(default=0)
+    payment_ref = models.CharField(max_length=64, blank=True)
+    card_last4 = models.CharField(max_length=4, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    refunded_calls = models.PositiveSmallIntegerField(default=0)
+    refunded_cents = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.title} with {self.mentor} ({self.reference})"
+
+    @property
+    def calls_used(self):
+        return self.bookings.filter(plan_call_used=True).count()
+
+    @property
+    def calls_left(self):
+        return max(self.calls_total - self.calls_used - self.refunded_calls, 0)
+
+    @property
+    def is_expired(self):
+        return self.expires_at <= timezone.now()
+
+    @property
+    def is_usable(self):
+        return self.status == self.Status.ACTIVE and not self.is_expired and self.calls_left > 0
+
+    @property
+    def per_call_cents(self):
+        return self.price_cents // self.calls_total
+
+    @property
+    def player_net_cents(self):
+        return self.price_cents - self.application_fee_cents - self.processing_fee_cents
+
+    @property
+    def receipt_lines(self):
+        return [("Player's share", self.price_cents - self.platform_fee_cents - self.processing_fee_cents),
+                ("Platform fee", self.platform_fee_cents), ("Stripe processing", self.processing_fee_cents)]
 
 
 class MentorAvailabilityRule(models.Model):
@@ -367,6 +499,7 @@ class MentorshipBooking(models.Model):
         REFUNDED = "refunded", "Refunded"
 
     class PaymentStatus(models.TextChoices):
+        NOT_REQUIRED = "not_required", "No payment needed"
         UNPAID = "unpaid", "Not paid"
         AUTHORIZED = "authorized", "Card held"
         PAID = "paid", "Paid"
@@ -376,10 +509,10 @@ class MentorshipBooking(models.Model):
         FAILED = "failed", "Failed"
 
     class PayoutStatus(models.TextChoices):
-        NOT_DUE = "not_due", "Not due yet"
-        PENDING = "pending", "Pending"
-        ON_HOLD = "on_hold", "On hold (dispute)"
-        PAID = "paid", "Paid out"
+        NOT_DUE = "not_due", "Not paid yet"
+        PENDING = "pending", "Pending (before Dec 6)"
+        ON_HOLD = "on_hold", "On hold (before Dec 6)"
+        PAID = "paid", "Paid to the mentor's Stripe account"
         NONE = "none", "Nothing to pay"
 
     class DisputeStatus(models.TextChoices):
@@ -404,6 +537,11 @@ class MentorshipBooking(models.Model):
     booked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     mentor = models.ForeignKey(MentorProfile, on_delete=models.PROTECT, related_name="bookings")
     package = models.ForeignKey(MentorPackage, on_delete=models.PROTECT, related_name="bookings")
+    plan = models.ForeignKey(MentorPlan, null=True, blank=True, on_delete=models.PROTECT, related_name="bookings")
+    plan_call_used = models.BooleanField(default=False, help_text="This call uses one of the plan's calls")
+    parent_present_ack = models.BooleanField(
+        "Parent will be present and able to see the call", default=False,
+        help_text="Code of conduct: video calls are parent-visible. The link only goes to the parent's account.")
 
     # Snapshot of the package at the time of booking
     title = models.CharField(max_length=100)
@@ -426,6 +564,9 @@ class MentorshipBooking(models.Model):
     commission_cents = models.PositiveIntegerField()
     mentor_earnings_cents = models.PositiveIntegerField()
     processing_fee_cents = models.PositiveIntegerField(default=0)
+    platform_fee_cents = models.PositiveIntegerField(default=0, help_text="Platform fee (receipt line)")
+    application_fee_cents = models.PositiveIntegerField(default=0, help_text="Application fee taken on the direct charge")
+    processing_from_platform = models.BooleanField(default=False)
     refunded_cents = models.PositiveIntegerField(default=0)
     commission_refunded_cents = models.PositiveIntegerField(default=0)
     mentor_refunded_cents = models.PositiveIntegerField(default=0)
@@ -438,7 +579,7 @@ class MentorshipBooking(models.Model):
     paid_at = models.DateTimeField(null=True, blank=True)
 
     payout_status = models.CharField(max_length=10, choices=PayoutStatus.choices, default=PayoutStatus.NOT_DUE)
-    payout_hold_until = models.DateTimeField(null=True, blank=True)
+    issue_window_ends_at = models.DateTimeField(null=True, blank=True, help_text="Families can report a problem until then")
     payout_ref = models.CharField(max_length=64, blank=True)
     paid_out_cents = models.PositiveIntegerField(default=0)
     paid_out_at = models.DateTimeField(null=True, blank=True)
@@ -472,10 +613,10 @@ class MentorshipBooking(models.Model):
         indexes = [
             models.Index(fields=["mentor", "status", "start"]),
             models.Index(fields=["family", "status"]),
-            models.Index(fields=["payout_status", "payout_hold_until"]),
+            models.Index(fields=["payout_status", "issue_window_ends_at"]),
         ]
         constraints = [
-            models.CheckConstraint(condition=Q(price_cents__gt=0), name="mb_price_positive"),
+            models.CheckConstraint(condition=Q(price_cents__gt=0) | Q(payment_status="not_required"), name="mb_price_positive"),
             models.CheckConstraint(condition=Q(price_cents=F("commission_cents") + F("mentor_earnings_cents")), name="mb_split_adds_up"),
             models.CheckConstraint(condition=Q(refunded_cents__lte=F("price_cents")), name="mb_refund_not_above_price"),
             models.CheckConstraint(
@@ -515,13 +656,25 @@ class MentorshipBooking(models.Model):
 
     @property
     def mentor_net_cents(self):
-        """What the mentor is owed for this booking after refunds."""
-        return self.mentor_earnings_cents - self.mentor_refunded_cents
+        """What the mentor keeps from this booking's direct charge after refunds."""
+        if not self.price_cents:
+            return 0
+        return max(self.price_cents - self.application_fee_cents - self.processing_fee_cents - self.mentor_refunded_cents, 0)
 
     @property
     def platform_net_cents(self):
-        """Commission kept after refunds, less the card processing cost the platform pays."""
-        return self.commission_cents - self.commission_refunded_cents - self.processing_fee_cents
+        """Application fee kept after refunds."""
+        return self.application_fee_cents - self.commission_refunded_cents
+
+    @property
+    def receipt_lines(self):
+        """Receipts and school records itemize the player's share, the platform fee and Stripe processing."""
+        return [("Player's share", self.price_cents - self.platform_fee_cents - self.processing_fee_cents),
+                ("Platform fee", self.platform_fee_cents), ("Stripe processing", self.processing_fee_cents)]
+
+    @property
+    def is_intro(self):
+        return self.package.kind == MentorPackage.Kind.INTRO
 
     @property
     def is_upcoming(self):

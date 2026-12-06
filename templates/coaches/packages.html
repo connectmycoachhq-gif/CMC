@@ -3,15 +3,18 @@
 {% block content %}
 <div class="container section">{% include "coaches/_steps.html" %}
   <h1>Session packages</h1>
-  <p class="muted">Packs lock in repeat sessions. Families pay up front; you're paid for each session after it's completed.</p>
+  <p class="muted">Packs are priced from your 60-minute 1-on-1 rate, so every coach's packs work the same way. Families pay up front, and your full share is paid to your Stripe account when they buy.</p>
   <div class="layout-side"><div>
     <div class="card"><h2>Your packages</h2>
-      <ul class="list">{% for o in offers %}<li class="row-between"><div><strong>{{ o.sessions }} × {{ o.length_minutes }} min {{ o.get_session_type_display }}: {{ o.total_price_cents|money }}</strong><br>
-        <span class="small muted">{{ o.per_session_cents|money }} per session{% if o.saving_cents %}, saves {{ o.saving_cents|money }} ({{ o.discount_pct }}%){% endif %} · expires {{ o.expiry_days }} days after purchase</span></div>
-        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ o.pk }}"><button class="btn btn-ghost">{% if o.is_active %}Hide{% else %}Show{% endif %}</button></form></li>
-      {% empty %}<li class="muted">No packages yet.</li>{% endfor %}</ul></div>
+      <ul class="list">{% for o in offers %}<li class="row-between"><div><strong>{{ o.get_kind_display }}: {{ o.sessions }} × {{ o.length_minutes }} min, {{ o.total_price_cents|money }}</strong>{% if not o.is_active %} <span class="badge badge-muted">Off</span>{% endif %}<br>
+        <span class="small muted">{{ o.per_session_cents|money }} a session for the family{% if o.saving_cents %}, saves {{ o.saving_cents|money }} ({{ o.discount_pct }}%){% endif %} · you receive {{ o.player_share_cents|money }} ({{ o.per_session_player_cents|money }} a session) · use within {{ o.expiry_days }} days</span></div>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ o.pk }}"><button class="btn btn-ghost">{% if o.switched_off %}Switch on{% else %}Switch off{% endif %}</button></form></li>
+      {% empty %}<li class="muted">Set a 60-minute 1-on-1 rate to get packages.</li>{% endfor %}</ul></div>
   </div>
-  <div class="card"><h2>Add a package</h2><form method="post" class="form">{% csrf_token %}{% include "core/_form.html" %}<button class="btn">Add package</button></form></div></div>
-  <p class="mt-3"><a class="btn btn-outline" href="{{ next_step }}">Continue to payouts →</a></p>
+  <aside class="card small"><h3>How packs are priced</h3>
+    <p>Small pack: {{ site.small_pack_sessions }} sessions at your single price less {{ site.small_pack_discount_pct|floatformat:"0" }}%, rounded to a price ending in 9.</p>
+    <p>Top package: always {{ site.top_package_price_cents|money }}. The number of sessions comes from your rate (between {{ site.top_package_min_sessions }} and {{ site.top_package_max_sessions }}).</p>
+    <p class="mb-0">In a pack you receive {{ site.package_rate_pct|floatformat:"0" }}% of your rate per session. Unused sessions refunded to a family come back out of your Stripe balance, less our share of the fee.</p></aside></div>
+  <p class="mt-3"><a class="btn btn-outline" href="{{ next_step }}">Continue to payments →</a></p>
 </div>
 {% endblock %}

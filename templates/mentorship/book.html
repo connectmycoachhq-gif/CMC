@@ -1,18 +1,19 @@
 {% extends "base.html" %}{% load tz %}
-{% block title %}Book {{ package.title }} with {{ m.display_name }} · ConnectMyCoach{% endblock %}
+{% block title %}{% if mode == "buy_plan" %}Buy{% else %}Book{% endif %} {{ package.title }} with {{ m.display_name }} · ConnectMyCoach{% endblock %}
 {% block content %}
 <div class="container section">
-  <p class="small"><a href="{{ m.get_absolute_url }}#packages">← Back to {{ m.first_name }}'s profile</a></p>
+  <p class="small">{% if plan %}<a href="{% url 'mentorship:plans' %}">← Back to my plans</a>{% else %}<a href="{{ m.get_absolute_url }}#packages">← Back to {{ m.first_name }}'s profile</a>{% endif %}</p>
   <div class="layout-side"><div>
-    <p class="eyebrow">{% if package.is_live %}Live video session{% else %}Film and video review{% endif %}</p>
-    <h1 class="display-3">{% if request_mode %}Request{% else %}Book{% endif %} {{ package.title }}</h1>
+    <p class="eyebrow">{% if mode == "intro" %}Free intro call{% elif mode == "buy_plan" %}Mentorship plan{% elif mode == "call" %}Book a call from your plan{% else %}Film review{% endif %}</p>
+    <h1 class="display-3">{% if mode == "buy_plan" %}Buy the {{ package.title }}{% elif mode == "call" %}{{ plan.title }}: call {{ plan.calls_used|add:1 }} of {{ plan.calls_total }}{% elif request_mode %}Request {{ package.title }}{% else %}Book {{ package.title }}{% endif %}</h1>
+    {% if mode == "buy_plan" %}<p class="lead">{{ package.calls }} video calls of {{ package.duration_minutes }} minutes with {{ m.first_name }}. Pay once now, then book each call when it suits you. Calls are valid for {{ site.mentor_plan_expiry_days }} days.</p>{% endif %}
     {% for e in errors %}<div class="alert alert-error" role="alert">{{ e }}</div>{% endfor %}
 
     <form method="post" class="form" novalidate>{% csrf_token %}
       <input type="hidden" name="idem" value="{{ idem }}">
-      {% if package.is_live %}
+      {% if pick_time %}
       <section class="card mb-2" aria-labelledby="h-time">
-        <div class="row-between mb-1"><h2 class="mb-0" id="h-time">1. Choose a time</h2></div>
+        <div class="row-between mb-1"><h2 class="mb-0" id="h-time">Choose a time</h2></div>
         <p class="small muted">Times are shown in <strong>{{ tz_label }}</strong>. {{ m.first_name }} is on {{ mentor_tz_label }}; we convert everything for you, and your confirmation shows both.</p>
         {% if alternatives %}<div class="alert alert-info"><strong>That time was just taken.</strong> These are the closest open times:</div>
           {% timezone tz %}<fieldset class="mb-2"><legend class="sr-only">Closest open times</legend><div class="slot-pick">{% for t in alternatives %}<label><input type="radio" name="start" value="{{ t.isoformat }}"><span>{{ t|date:"D M j, g:i A" }}</span></label>{% endfor %}</div></fieldset>{% endtimezone %}
@@ -22,29 +23,34 @@
             {% for t in times %}<label><input type="radio" name="start" value="{{ t.isoformat }}" {% if chosen and t == chosen %}checked{% endif %}><span>{{ t|date:"g:i A" }}</span></label>{% endfor %}
           </div></div>{% endfor %}
         </div></fieldset>{% endtimezone %}
-        {% else %}<div class="empty"><p class="mb-1"><strong>No open times in the next three weeks.</strong></p><p class="mb-0"><a href="{% url 'messaging:start_mentor' m.slug %}">Ask {{ m.first_name }}</a> about other times, or try a film review.</p></div>{% endif %}
+        {% else %}<div class="empty"><p class="mb-1"><strong>No open times in the next three weeks.</strong></p><p class="mb-0"><a href="{% url 'messaging:start_mentor' m.url_key %}">Ask {{ m.first_name }}</a> about other times.</p></div>{% endif %}
       </section>
       {% endif %}
 
       <section class="card mb-2" aria-labelledby="h-player">
-        <h2 id="h-player">{% if package.is_live %}2{% else %}1{% endif %}. Who is it for?</h2>
+        <h2 id="h-player">Who is it for?</h2>
         {% if players|length == 1 %}<input type="hidden" name="player" value="{{ players.0.pk }}"><p class="mb-2">For <strong>{{ players.0.first_name }}</strong> · {{ players.0.age_group }}, {{ players.0.get_position_display }}. <a class="small" href="{% url 'accounts:player_add' %}?next={{ request.get_full_path|urlencode }}">Add another player</a></p>
         {% else %}<fieldset class="mb-2"><legend>Player</legend><div class="choices">{% for p in players %}<label class="choice-card"><input type="radio" name="player" value="{{ p.pk }}" {% if selected_player == p.pk|stringformat:"s" %}checked{% endif %}><span class="grow"><strong>{{ p.first_name }}</strong> · {{ p.age_group }}, {{ p.get_position_display }}</span></label>{% endfor %}</div></fieldset>{% endif %}
+        {% if mode != "buy_plan" %}
         <div class="field"><label for="goals">What would you like to work on?</label><textarea id="goals" name="goals" rows="3" maxlength="2000" placeholder="e.g. I'm a sophomore center back. I want to understand how college coaches evaluate defenders and what to put in my highlight film.">{{ request.POST.goals }}</textarea><div class="help">Shared with {{ m.first_name }} so they can prepare.</div></div>
         <div class="field"><label for="questions">Questions for {{ m.first_name }} (optional)</label><textarea id="questions" name="questions" rows="3" maxlength="2000">{{ request.POST.questions }}</textarea></div>
-        {% if package.accepts_footage %}<p class="small muted mb-0">{% include "core/_icon.html" with name="film" %} You'll upload your footage or share a private link on the next page, right after booking.</p>{% endif %}
+        {% endif %}
+        {% if package.accepts_footage and mode == "paid" %}<p class="small muted mb-0">{% include "core/_icon.html" with name="film" %} You'll upload your footage or share a private link on the next page, right after booking.</p>{% endif %}
       </section>
 
       <section class="card mb-2" aria-labelledby="h-policy">
-        <h2 id="h-policy">{% if package.is_live %}3{% else %}2{% endif %}. Policies</h2>
+        <h2 id="h-policy">Safety and policies</h2>
+        {% if pick_time %}<div class="callout mb-2">{% include "core/_icon.html" with name="shield" %}<div><strong>Video calls are parent-visible.</strong> The video link goes only to the parent's account, and a parent must be present and able to see and hear the call. Mentors never message players directly.</div></div>
+        <label class="check mb-2"><input type="checkbox" name="parent_present" value="1" {% if request.POST.parent_present %}checked{% endif %}> <span>A parent or guardian will be present and able to see the call</span></label>{% endif %}
         <p class="policy mb-1">{{ policy }}</p>
         {% if disclaimer %}<p class="disclaimer">{% include "core/_icon.html" with name="shield" %}<span>{{ disclaimer }}</span></p>{% endif %}
-        <p class="small muted">Mentorship is advice and education from an experienced player. It is not a substitute for your coach, a medical professional or an admissions counselor.</p>
+        <p class="small muted">Mentorship is advice and education from an experienced player. It never promises recruitment, admission, a scholarship or a roster place, and it is not a substitute for your coach, a medical professional or an admissions counselor.</p>
         <label class="check mt-1"><input type="checkbox" name="accept_policy" value="1" {% if request.POST.accept_policy %}checked{% endif %}> <span>I accept the cancellation policy and the <a href="{% url 'core:legal' 'terms' %}" target="_blank" rel="noopener">terms of service</a></span></label>
       </section>
 
+      {% if needs_card %}
       <section class="card mb-2" aria-labelledby="h-pay">
-        <h2 id="h-pay">{% if package.is_live %}4{% else %}3{% endif %}. Payment</h2>
+        <h2 id="h-pay">Payment</h2>
         {% if test_mode %}<p class="test-note">Test mode: no real money moves. Use 4242 4242 4242 4242, any future date and any CVC. 4000 0000 0000 0002 shows a declined card.</p>{% endif %}
         {% if family.saved_card_last4 %}<div class="choices mb-2">
           <label class="choice-card"><input type="radio" name="card_choice" value="saved" {% if request.POST.card_choice != "new" %}checked{% endif %}><span class="grow">{{ family.saved_card_brand }} ending {{ family.saved_card_last4 }}</span></label>
@@ -56,23 +62,32 @@
           <p class="small muted mb-0">Card details go straight to our payment processor and are never stored by ConnectMyCoach.</p>
         </div>
       </section>
-      <button class="btn btn-lg btn-block" type="submit">{% if request_mode %}Send request · hold {{ package.price_cents|money }}{% else %}Pay {{ package.price_cents|money }} and book{% endif %}</button>
-      {% if request_mode %}<p class="small muted mt-1">{{ m.first_name }} reviews each request first. Your card is held, not charged, and the hold is released automatically if they don't accept.</p>{% endif %}
+      {% endif %}
+      <button class="btn btn-lg btn-block" type="submit">{% if mode == "buy_plan" %}Pay {{ package.price_cents|money }} for {{ package.calls }} calls{% elif mode == "paid" and request_mode %}Send request · hold {{ package.price_cents|money }}{% elif mode == "paid" %}Pay {{ package.price_cents|money }} and book{% elif request_mode %}Send request{% else %}Book this call{% endif %}</button>
+      {% if request_mode and mode != "buy_plan" %}<p class="small muted mt-1">{{ m.first_name }} reviews each request first.{% if mode == "paid" %} Your card is held, not charged, and the hold is released automatically if they don't accept.{% elif mode == "call" %} If they don't accept, the call goes back to your plan.{% endif %}</p>{% endif %}
     </form>
   </div>
 
   <aside class="card sticky summary">
     <div class="row mb-2"><div class="portrait" style="width:56px;height:56px;border-radius:14px;border-width:0;font-size:1.1rem;box-shadow:none">{% if m.photo %}<img src="{{ m.photo.url }}" alt="">{% else %}{{ m.initials }}{% endif %}</div>
       <div><strong>{{ m.display_name }}</strong><div class="small muted">{{ m.college }} · {{ m.division_short|default:m.get_division_display }}</div></div></div>
-    <dl class="kv"><dt>Service</dt><dd>{{ package.title }}</dd>
-      <dt>Format</dt><dd>{% if package.is_live %}{{ package.duration_minutes }}-minute live video call{% else %}Written review, delivered within {{ package.turnaround_days }} days of your upload{% endif %}</dd>
+    <dl class="kv"><dt>{% if mode == "buy_plan" %}Plan{% else %}Service{% endif %}</dt><dd>{{ package.title }}</dd>
+      <dt>Format</dt><dd>{% if mode == "buy_plan" %}{{ package.calls }} live video calls of {{ package.duration_minutes }} minutes{% elif package.is_live %}{{ length }}-minute live video call, parent-visible{% else %}Written review, delivered within {{ package.turnaround_days }} days of your upload{% endif %}</dd>
       {% if chosen %}<dt>When</dt><dd>{% timezone tz %}{{ chosen|date:"l, F j" }}<br>{{ chosen|date:"g:i A" }} {{ tz_label }}{% endtimezone %}</dd>{% endif %}
-      {% if package.category %}<dt>Category</dt><dd>{{ package.category.name }}</dd>{% endif %}</dl>
+      {% if plan %}<dt>Calls left</dt><dd>{{ plan.calls_left }} of {{ plan.calls_total }} · use by {{ plan.expires_at|date:"M j, Y" }}</dd>{% endif %}</dl>
     <hr class="divider">
-    <table class="price-lines"><tr><td>{{ package.title }}</td><td>{{ package.price_cents|money }}</td></tr>
-      <tr><td>Booking fee</td><td>$0.00</td></tr>
-      <tr class="total"><td>{% if request_mode %}Card hold today{% else %}Total today{% endif %}</td><td>{{ package.price_cents|money }}</td></tr></table>
-    <p class="small muted mt-1 mb-0">The price is set by {{ m.first_name }} and confirmed by our server when you pay.</p>
+    {% if q %}
+    <table class="price-lines">
+      {% if mode == "buy_plan" %}<tr><td>{{ package.calls }} calls ({{ package.per_call_cents|money }} a call)</td><td>{{ package.price_cents|money }}</td></tr>{% endif %}
+      <tr class="total"><td>{% if request_mode and mode == "paid" %}Card hold today{% else %}Total today, all in{% endif %}</td><td>{{ q.price_cents|money }}</td></tr></table>
+    <details class="small mt-1"><summary>What's included</summary>
+      <table class="price-lines"><tr><td>{{ m.first_name }}'s share</td><td>{{ q.mentor_net_cents|money }}</td></tr>
+        <tr><td>Platform fee</td><td>{{ q.platform_fee_cents|money }}</td></tr><tr><td>Stripe processing</td><td>{{ q.processing_fee_cents|money }}</td></tr></table>
+      <p class="muted mb-0">One all-in price. Your receipt itemizes each part. Payment goes straight to {{ m.first_name }}'s own Stripe account.</p></details>
+    {% else %}
+    <table class="price-lines"><tr class="total"><td>Today</td><td>{% if mode == "call" %}Included in your plan{% else %}Free{% endif %}</td></tr></table>
+    {% if mode == "intro" %}<p class="small muted mt-1 mb-0">One free intro call per family with each mentor. No card needed.</p>{% endif %}
+    {% endif %}
   </aside></div>
 </div>
 {% endblock %}

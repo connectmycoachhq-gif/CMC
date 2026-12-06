@@ -14,7 +14,8 @@ from django.views.decorators.http import require_POST
 from accounts.models import LegalAcceptance
 from bookings import slots
 from bookings.models import Booking, PackagePurchase, Review
-from bookings.pricing import quote
+from bookings.models import PaymentTransaction
+from bookings.pricing import family_price, pack_specs, single_split
 from bookings.payments import get_gateway
 from core.audit import activity, client_ip
 from core.decorators import role_required
@@ -22,9 +23,11 @@ from core.geo import in_service_area, resolve_place, zip_point
 from core.models import LegalDocument, SiteSettings
 from core.notify import notify, notify_owners, url
 
+from compliance.services import profile_or_404
 from . import gcal
-from .forms import (AvailabilitySettingsForm, BlockDateForm, ComplianceForm, FieldFormSet, PackageOfferForm, ProfileForm,
-                    RatesForm, RuleFormSet, TravelForm)
+from compliance.services import athlete_for, connect_stripe
+from .forms import (AvailabilitySettingsForm, BlockDateForm, ComplianceForm, FieldFormSet, ProfileForm, RatesForm, RuleFormSet,
+                    TravelForm)
 from .models import LEVEL_CHOICES, SPECIALTY_CHOICES, BlockedDate, CoachProfile, PackageOffer
 from .search import public_coaches, search
 
@@ -75,7 +78,7 @@ def search_view(request):
 
 
 def profile(request, slug):
-    coach = get_object_or_404(CoachProfile.objects.select_related("user"), slug=slug)
+    coach = profile_or_404(CoachProfile.objects.select_related("user"), slug, request.user)
     user = request.user
     is_self = user.is_authenticated and user.pk == coach.user_id
     is_owner = user.is_authenticated and user.is_owner
@@ -105,7 +108,7 @@ def profile(request, slug):
         my_packs = [p for p in PackagePurchase.objects.filter(family=user.family, coach=coach) if p.is_usable]
     return render(request, "coaches/profile.html", {
         "coach": coach, "is_self": is_self, "week_slots": week_slots, "week": week, "length": length, "lengths": lengths,
-        "session_type": session_type, "price": price, "quote": quote(price) if price else None, "reviews": reviews,
+        "session_type": session_type, "price": family_price(price) if price else None, "reviews": reviews,
         "packs": packs, "my_packs": my_packs, "fields": coach.fields.all(),
         "has_any_slot": any(week_slots.values()), "week_start": day_from, "week_end": day_from + timedelta(days=6),
     })
@@ -117,11 +120,11 @@ def coach_dashboard(request):
     coach = request.user.coach
     now = timezone.now()
     bookings = Booking.objects.filter(coach=coach).select_related("family__user", "player", "second_player")
-    earned = bookings.filter(paid_out_at__isnull=False).aggregate(s=Sum("coach_share_cents"))["s"] or 0
-    pending = bookings.filter(paid_out_at__isnull=True, coach_share_cents__gt=0, status__in=[
-        Booking.Status.CONFIRMED, Booking.Status.COMPLETED, Booking.Status.NO_SHOW, Booking.Status.ISSUE]).aggregate(s=Sum("coach_share_cents"))["s"] or 0
+    ledger = PaymentTransaction.objects.filter(coach=coach)
+    earned = ledger.aggregate(s=Sum("player_cents"))["s"] or 0
+    pending = bookings.filter(status=Booking.Status.REQUESTED, package__isnull=True).aggregate(s=Sum("price_cents"))["s"] or 0
     month_start = timezone.localtime(now).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    this_month = bookings.filter(paid_out_at__gte=month_start).aggregate(s=Sum("coach_share_cents"))["s"] or 0
+    this_month = ledger.filter(created_at__gte=month_start).aggregate(s=Sum("player_cents"))["s"] or 0
     return render(request, "coaches/dashboard.html", {
         "coach": coach,
         "checklist": coach.application_checklist(),
@@ -129,6 +132,7 @@ def coach_dashboard(request):
         "upcoming": bookings.filter(status=Booking.Status.CONFIRMED, end__gt=now).order_by("start")[:20],
         "to_complete": bookings.filter(status=Booking.Status.CONFIRMED, end__lte=now).order_by("start"),
         "recent": bookings.filter(status__in=[Booking.Status.COMPLETED, Booking.Status.PAID_OUT, Booking.Status.NO_SHOW, Booking.Status.ISSUE]).order_by("-start")[:10],
+        "athlete": athlete_for(request.user),
         "earned": earned, "pending": pending, "this_month": this_month,
         "unreplied": Review.objects.filter(coach=coach, coach_reply="", is_hidden=False)[:5],
     })
@@ -175,12 +179,14 @@ def edit_rates(request):
     form = RatesForm(request.POST or None, instance=coach)
     if request.method == "POST" and form.is_valid():
         form.save()
+        coach.sync_packs()
         activity(request.user, "Updated rates")
         return _done(request, coach)
     site = SiteSettings.get()
-    example = quote(coach.price_60) if coach.price_60 else None
+    example = single_split(coach.price_60) if coach.price_60 else None
+    packs = pack_specs(coach.price_60) if coach.price_60 else []
     return render(request, "coaches/edit_rates.html", {"form": form, "coach": coach, "steps": _step_nav(request), "site": site,
-                                                       "example": example, "next_step": reverse("coaches:edit_fields")})
+                                                       "example": example, "packs": packs, "next_step": reverse("coaches:edit_fields")})
 
 
 @role_required("coach")
@@ -271,39 +277,36 @@ def gcal_disconnect(request):
 
 @role_required("coach")
 def packages(request):
+    """F-19 since Dec 6: packs are built from the coach's rate; the coach can switch each one off or on."""
     coach = request.user.coach
-    form = PackageOfferForm(request.POST or None, coach=coach)
-    if request.method == "POST":
-        if request.POST.get("action") == "toggle":
-            offer = get_object_or_404(PackageOffer, pk=request.POST.get("id"), coach=coach)
-            offer.is_active = not offer.is_active
-            offer.save(update_fields=["is_active"])
-            messages.success(request, "Package updated.")
-            return redirect(request.path)
-        if form.is_valid():
-            form.save()
-            activity(request.user, "Created a package")
-            messages.success(request, "Package added to your profile.")
-            return redirect(request.path)
-    return render(request, "coaches/packages.html", {"form": form, "coach": coach, "offers": coach.package_offers.all(),
+    coach.sync_packs()
+    if request.method == "POST" and request.POST.get("action") == "toggle":
+        offer = get_object_or_404(PackageOffer, pk=request.POST.get("id"), coach=coach, kind__in=["small", "top"])
+        offer.switched_off = not offer.switched_off
+        offer.save(update_fields=["switched_off"])
+        coach.sync_packs()
+        messages.success(request, "Package switched " + ("off." if offer.switched_off else "on."))
+        return redirect(request.path)
+    offers = coach.package_offers.filter(kind__in=["small", "top"])
+    return render(request, "coaches/packages.html", {"coach": coach, "offers": offers, "site": SiteSettings.get(),
                                                      "steps": _step_nav(request), "next_step": reverse("coaches:payouts")})
 
 
 @role_required("coach")
 def payouts(request):
-    """F-07: coaches onboard with Stripe Connect Express. Simulated in test mode."""
+    """Dec 6: families pay on the coach's own Stripe account (direct charges). Simulated in test mode."""
     coach = request.user.coach
+    athlete = athlete_for(request.user)
     if request.method == "POST":
-        gw = get_gateway()
-        if not coach.stripe_account_id:
-            coach.stripe_account_id = gw.create_connected_account(coach)
-        coach.payouts_enabled = True
-        coach.save(update_fields=["stripe_account_id", "payouts_enabled"])
-        activity(request.user, "Connected payouts")
-        messages.success(request, "Payouts connected. You're paid after each completed session.")
+        link = connect_stripe(athlete, by=request.user)
+        if link:
+            return redirect(link)
+        messages.success(request, "Stripe connected. Families now pay you directly when they book.")
         return redirect(request.path)
-    earned = Booking.objects.filter(coach=coach, paid_out_at__isnull=False).order_by("-paid_out_at")[:20]
-    return render(request, "coaches/payouts.html", {"coach": coach, "payouts": earned, "steps": _step_nav(request), "test_mode": get_gateway().name == "simulated"})
+    ledger = PaymentTransaction.objects.filter(athlete=athlete).exclude(kind__in=["authorization", "void"]).select_related(
+        "booking", "package", "family__user", "mentorship_booking").order_by("-created_at")[:30]
+    return render(request, "coaches/payouts.html", {"coach": coach, "athlete": athlete, "ledger": ledger, "steps": _step_nav(request),
+                                                    "test_mode": get_gateway().name == "simulated", "site": SiteSettings.get()})
 
 
 @role_required("coach")

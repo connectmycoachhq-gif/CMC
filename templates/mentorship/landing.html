@@ -18,8 +18,8 @@
     </div>
     <div class="hero-stack" aria-hidden="true">
       {% for m in mentors|slice:":3" %}<a class="mentor-chip" href="{{ m.get_absolute_url }}" tabindex="-1">
-        <span class="avatar avatar-sm">{% if m.photo %}<img src="{{ m.photo.url }}" alt="">{% else %}{{ m.initials }}{% endif %}</span>
-        <span><strong>{{ m.display_name }}</strong><span>{{ m.division_short }} {{ m.get_position_display|lower }} · {{ m.college }}</span></span></a>{% endfor %}
+        <span class="avatar avatar-sm">{% if m.is_anonymous %}{% include "core/_icon.html" with name="shield" %}{% elif m.photo %}<img src="{{ m.photo.url }}" alt="">{% else %}{{ m.initials }}{% endif %}</span>
+        <span><strong>{{ m.listing_name }}</strong><span>{{ m.division_short }} {{ m.get_position_display|lower }} · {{ m.school_line }}</span></span></a>{% endfor %}
     </div>
   </div>
 </section>

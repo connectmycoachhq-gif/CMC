@@ -46,11 +46,15 @@ class Booking(models.Model):
     note = models.TextField("Note for the coach", blank=True)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.CONFIRMED, db_index=True)
 
-    # Money, all in cents
-    price_cents = models.PositiveIntegerField(help_text="Coach's price for the session")
-    fee_cents = models.PositiveIntegerField(help_text="Platform fee")
-    total_cents = models.PositiveIntegerField(help_text="What the family pays for the session")
-    coach_share_cents = models.PositiveIntegerField()
+    # Money, all in cents. Paid as a Stripe direct charge on the player's own account:
+    # total = player rate + platform fee + Stripe processing (the receipt's three lines).
+    price_cents = models.PositiveIntegerField(help_text="Player's rate for the session (what the player receives)")
+    fee_cents = models.PositiveIntegerField(help_text="Platform fee shown on the receipt")
+    processing_fee_cents = models.PositiveIntegerField(default=0, help_text="Stripe processing, paid out of the platform's cut")
+    application_fee_cents = models.PositiveIntegerField(
+        default=0, help_text="Application fee actually taken on the charge (platform fee less any processing credit repaid to the player)")
+    total_cents = models.PositiveIntegerField(help_text="What the family pays for the session, all in")
+    coach_share_cents = models.PositiveIntegerField(help_text="What the player keeps from this booking after any refunds")
     credit_applied_cents = models.PositiveIntegerField(default=0)
     charged_cents = models.PositiveIntegerField(default=0, help_text="Charged to the card for this booking")
     refunded_cents = models.PositiveIntegerField(default=0)
@@ -67,8 +71,8 @@ class Booking(models.Model):
     cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     cancel_kind = models.CharField(max_length=20, choices=CancelKind.choices, blank=True)
     cancel_reason = models.CharField(max_length=255, blank=True)
-    payout_hold_until = models.DateTimeField(null=True, blank=True)
-    paid_out_at = models.DateTimeField(null=True, blank=True)
+    issue_window_ends_at = models.DateTimeField(null=True, blank=True, help_text="Families can report a problem until then (F-18)")
+    paid_out_at = models.DateTimeField(null=True, blank=True, help_text="Before Dec 6 only: when the old payout transfer was sent")
     payout_ref = models.CharField(max_length=64, blank=True)
     issue_description = models.TextField(blank=True)
     issue_reported_at = models.DateTimeField(null=True, blank=True)
@@ -113,8 +117,13 @@ class Booking(models.Model):
 
     @property
     def family_fee_cents(self):
-        """The part of the platform fee the family paid (depends on the fee mode at booking time)."""
+        """Platform fee plus processing: everything in the total that isn't the player's rate."""
         return max(self.total_cents - self.price_cents, 0)
+
+    @property
+    def receipt_lines(self):
+        """F-06: one total at checkout; receipts and school records itemize these three lines."""
+        return [("Player rate", self.price_cents), ("Platform fee", self.fee_cents), ("Stripe processing", self.processing_fee_cents)]
 
     @property
     def refundable_cents(self):
@@ -133,6 +142,9 @@ class PaymentTransaction(models.Model):
         TRANSFER_REVERSAL = "transfer_reversal", "Payout reversed"
         CREDIT_ISSUED = "credit_issued", "Credit issued"
         CREDIT_USED = "credit_used", "Credit used"
+        PROCESSING_CREDIT = "processing_credit", "Processing owed to player"
+        PLATFORM_PAYMENT = "platform_payment", "Paid by the platform"
+        SCREENING_FEE = "screening_fee", "Screening fee"
 
     kind = models.CharField(max_length=20, choices=Kind.choices)
     booking = models.ForeignKey(Booking, null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
@@ -143,9 +155,13 @@ class PaymentTransaction(models.Model):
         "mentorship.MentorshipBooking", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions"
     )
     mentor = models.ForeignKey("mentorship.MentorProfile", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
+    mentor_plan = models.ForeignKey("mentorship.MentorPlan", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions")
+    athlete = models.ForeignKey("compliance.AthleteRecord", null=True, blank=True, on_delete=models.PROTECT, related_name="transactions",
+                                help_text="The D1 player whose Stripe account the money moved on")
     amount_cents = models.IntegerField()
-    fee_cents = models.IntegerField(default=0, help_text="Platform fee or commission in this movement")
-    processing_fee_cents = models.IntegerField(default=0, help_text="Card processing cost (mentorship), kept apart from the commission")
+    fee_cents = models.IntegerField(default=0, help_text="Application fee (platform fee) taken, or returned on a refund")
+    processing_fee_cents = models.IntegerField(default=0, help_text="Stripe processing on the charge")
+    player_cents = models.IntegerField(default=0, help_text="What this movement added to (or took from) the player's Stripe balance")
     processor_ref = models.CharField(max_length=64, blank=True)
     card_last4 = models.CharField(max_length=4, blank=True)
     note = models.CharField(max_length=255, blank=True)
@@ -173,10 +189,12 @@ class PackagePurchase(models.Model):
     sessions_total = models.PositiveSmallIntegerField()
     session_type = models.CharField(max_length=12, choices=SESSION_TYPES, default="one_on_one")
     length_minutes = models.PositiveSmallIntegerField(default=60)
-    price_cents = models.PositiveIntegerField(help_text="Coach's pack price")
-    fee_cents = models.PositiveIntegerField()
-    family_paid_cents = models.PositiveIntegerField(help_text="Pack price plus any fee charged to the family")
-    coach_share_total_cents = models.PositiveIntegerField()
+    price_cents = models.PositiveIntegerField(help_text="Player's share: sessions x package rate")
+    fee_cents = models.PositiveIntegerField(help_text="Platform fee shown on the receipt")
+    processing_fee_cents = models.PositiveIntegerField(default=0)
+    application_fee_cents = models.PositiveIntegerField(default=0)
+    family_paid_cents = models.PositiveIntegerField(help_text="Pack price the family paid, all in")
+    coach_share_total_cents = models.PositiveIntegerField(help_text="Paid to the player's Stripe account at purchase")
     payment_ref = models.CharField(max_length=64, blank=True)
     expires_at = models.DateTimeField()
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
@@ -222,6 +240,10 @@ class PackagePurchase(models.Model):
     @property
     def per_session_coach_share_cents(self):
         return self.coach_share_total_cents // self.sessions_total
+
+    @property
+    def per_session_processing_cents(self):
+        return self.processing_fee_cents // self.sessions_total
 
     def covers_player(self, player):
         return self.player_id is None or self.player_id == player.pk

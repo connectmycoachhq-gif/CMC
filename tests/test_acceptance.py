@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts.models import Player, User
 from bookings import jobs, services
 from bookings.models import Booking, PackagePurchase, PaymentTransaction, Review
-from bookings.pricing import quote
+from bookings.pricing import single_split
 from bookings.services import BookingError
 from coaches.models import CoachProfile, PackageOffer
 from coaches.search import search
@@ -40,7 +40,8 @@ class Base(TestCase):
 
 class BookingFlowTests(Base):
     def test_family_books_and_pays_through_the_web_flow(self):
-        """F-06: pick a slot, add details, review and pay. Money matches the quote (20% fee on top by default)."""
+        """F-06: pick a slot, add details, review and pay. Dec 6: one all-in price from the player's rate ($80 rate -> $100),
+        paid as a direct charge on the player's own Stripe account; processing comes out of the platform's cut."""
         c = self.login(self.fam.user)
         start = slot_in(3, 10)
         r = c.post(reverse("bookings:details", args=[self.coach.slug]), {
@@ -52,11 +53,11 @@ class BookingFlowTests(Base):
         b = Booking.objects.get()
         self.assertRedirects(r, b.get_absolute_url(), fetch_redirect_response=False)
         self.assertEqual(b.status, S.CONFIRMED)
-        q = quote(8000, self.site)
-        self.assertEqual((b.price_cents, b.fee_cents, b.total_cents, b.coach_share_cents), (8000, 1600, 9600, 8000))
-        self.assertEqual(q.family_cents, 9600)
+        q = single_split(8000, self.site)
+        self.assertEqual((b.price_cents, b.fee_cents, b.processing_fee_cents, b.total_cents, b.coach_share_cents), (8000, 1680, 320, 10000, 8000))
+        self.assertEqual(q.total_cents, 10000)
         charge = b.transactions.get(kind=T.CHARGE)
-        self.assertEqual(charge.amount_cents, 9600)  # F-07: every money movement ties to a booking
+        self.assertEqual((charge.amount_cents, charge.player_cents, charge.athlete), (10000, 8000, self.coach.athlete))  # the player gets the full rate
         self.assertEqual(c.get(b.get_absolute_url()).status_code, 200)
 
     def test_declined_card_shows_plain_error_and_books_nothing(self):
@@ -121,9 +122,9 @@ class CancellationTests(Base):
         b = book(self.fam, self.coach, slot_in(3))
         b, msg = services.cancel_booking(b, self.fam.user)
         self.assertEqual(b.cancel_kind, Booking.CancelKind.FAMILY_EARLY)
-        self.assertEqual(b.refunded_cents, 9600)
+        self.assertEqual(b.refunded_cents, 10000)
         self.assertEqual(b.coach_share_cents, 0)
-        self.assertTrue(b.transactions.filter(kind=T.REFUND, amount_cents=9600).exists())
+        self.assertTrue(b.transactions.filter(kind=T.REFUND, amount_cents=10000).exists())
 
     def test_family_cancels_late_no_refund_coach_paid_after_session(self):
         b = book(self.fam, self.coach, slot_in(3))
@@ -132,11 +133,8 @@ class CancellationTests(Base):
         b, _ = services.cancel_booking(b, self.fam.user)
         self.assertEqual(b.cancel_kind, Booking.CancelKind.FAMILY_LATE)
         self.assertEqual(b.refunded_cents, 0)
-        self.assertEqual(b.coach_share_cents, 8000)
-        jobs.release_payouts(timezone.now())
-        self.assertFalse(b.transactions.filter(kind=T.TRANSFER).exists())  # not before the session time
-        jobs.release_payouts(timezone.now() + timedelta(hours=7))
-        self.assertTrue(b.transactions.filter(kind=T.TRANSFER, amount_cents=8000).exists())
+        self.assertEqual(b.coach_share_cents, 8000)  # already on the player's Stripe account: nothing moves
+        self.assertFalse(b.transactions.exclude(kind=T.CHARGE).exists())
 
     def test_coach_cancels_full_refund_and_repeats_are_flagged(self):
         User.objects.create_superuser(email="owner@example.com", password=PASSWORD)
@@ -145,7 +143,7 @@ class CancellationTests(Base):
         services.cancel_booking(b1, self.coach.user)
         with self.captureOnCommitCallbacks(execute=True):
             b2, _ = services.cancel_booking(b2, self.coach.user)
-        self.assertEqual(b2.refunded_cents, 9600)
+        self.assertEqual(b2.refunded_cents, 10000)
         self.assertEqual(b2.coach_share_cents, 0)
         from core.models import Notification
         self.assertTrue(Notification.objects.filter(event="coach_flagged").exists())
@@ -154,7 +152,7 @@ class CancellationTests(Base):
         b = book(self.fam, self.coach, slot_in(3))
         b, _ = services.cancel_booking(b, self.coach.user, weather=True)
         self.assertEqual(b.cancel_kind, Booking.CancelKind.WEATHER)
-        self.assertEqual(b.refunded_cents, 9600)
+        self.assertEqual(b.refunded_cents, 10000)
 
     def test_request_to_book_hold_capture_and_expiry(self):
         coach = make_coach(mode="request")
@@ -164,7 +162,7 @@ class CancellationTests(Base):
         self.assertTrue(b.transactions.filter(kind=T.AUTHORIZATION).exists())
         services.accept_request(b, coach.user)
         b.refresh_from_db()
-        self.assertEqual((b.status, b.charged_cents), (S.CONFIRMED, 9600))
+        self.assertEqual((b.status, b.charged_cents), (S.CONFIRMED, 10000))
         b2 = book(self.fam, coach, slot_in(4))
         jobs.expire_requests(timezone.now() + timedelta(hours=13))
         b2.refresh_from_db()
@@ -172,8 +170,9 @@ class CancellationTests(Base):
         self.assertTrue(b2.transactions.filter(kind=T.VOID).exists())
 
 
-class CompletionAndPayoutTests(Base):
-    """F-18: complete or no-show, auto-complete after 48h, issue window pauses payout."""
+class CompletionAndIssueTests(Base):
+    """F-18 (Dec 6): complete or no-show, auto-complete after 48h. No payout hold: refunds for a reported problem come back
+    from the player's Stripe balance, and the platform returns its share of the fee."""
 
     def _past(self, b, hours_ago=1):
         now = timezone.now()
@@ -181,25 +180,25 @@ class CompletionAndPayoutTests(Base):
         b.refresh_from_db()
         return b
 
-    def test_auto_complete_then_payout_after_issue_window(self):
+    def test_auto_complete_opens_the_issue_window(self):
         b = self._past(book(self.fam, self.coach, slot_in(3)), hours_ago=49)
         jobs.auto_complete(timezone.now(), self.site)
         b.refresh_from_db()
         self.assertEqual(b.status, S.COMPLETED)
-        jobs.release_payouts(timezone.now())
-        self.assertIsNone(Booking.objects.get(pk=b.pk).paid_out_at)
-        jobs.release_payouts(timezone.now() + timedelta(hours=49))
-        b.refresh_from_db()
-        self.assertEqual(b.status, S.PAID_OUT)
+        self.assertGreater(b.issue_window_ends_at, timezone.now())
+        self.assertFalse(b.transactions.filter(kind=T.TRANSFER).exists())
 
-    def test_reported_issue_pauses_payout(self):
+    def test_reported_issue_refund_comes_from_the_player_less_the_platform_share(self):
         b = self._past(book(self.fam, self.coach, slot_in(3)))
         services.mark_complete(b, self.coach.user)
         services.report_issue(b, self.fam.user, "Coach arrived 30 minutes late.")
-        jobs.release_payouts(timezone.now() + timedelta(days=5))
         b.refresh_from_db()
         self.assertEqual(b.status, S.ISSUE)
-        self.assertIsNone(b.paid_out_at)
+        owner = User.objects.create_superuser(email="o@example.com", password=PASSWORD)
+        services.resolve_issue(b, owner, refund_cents=5000, note="Half back for the late start")
+        b.refresh_from_db()
+        r = b.transactions.get(kind=T.REFUND)
+        self.assertEqual((r.amount_cents, r.fee_cents, r.player_cents, b.coach_share_cents), (5000, 1000, -4000, 4000))
 
     def test_cannot_complete_before_the_session_ends(self):
         b = book(self.fam, self.coach, slot_in(3))
@@ -212,22 +211,22 @@ class PackageTests(Base):
 
     def setUp(self):
         super().setUp()
-        self.offer = PackageOffer.objects.create(coach=self.coach, sessions=4, length_minutes=60, total_price_cents=28800)
+        self.offer = self.coach.package_offers.get(kind="small")  # Dec 6 formula: 5 x $100 less 12% -> $439
 
     def test_package_counts_returns_and_refunds(self):
         b1 = book(self.fam, self.coach, slot_in(3), option="buy_package", offer=self.offer, package_any_player=True)
         pack = PackagePurchase.objects.get()
-        self.assertEqual(pack.family_paid_cents, quote(28800, self.site).family_cents)
-        self.assertEqual((pack.sessions_used, pack.sessions_left), (1, 3))
+        self.assertEqual((self.offer.sessions, self.offer.player_share_cents, pack.family_paid_cents), (5, 30000, 43900))
+        self.assertEqual((pack.sessions_used, pack.sessions_left), (1, 4))
         b2 = book(self.fam, self.coach, slot_in(4), option="package", package=pack, card=None)
         self.assertEqual(b2.charged_cents, 0)
-        self.assertEqual(pack.sessions_left, 2)
-        services.cancel_booking(b2, self.fam.user)  # on time: session goes back
         self.assertEqual(pack.sessions_left, 3)
+        services.cancel_booking(b2, self.fam.user)  # on time: session goes back
+        self.assertEqual(pack.sessions_left, 4)
         owner = User.objects.create_superuser(email="o@example.com", password=PASSWORD)
         amount = services.refund_unused_sessions(pack, owner)
         pack.refresh_from_db()
-        self.assertEqual(amount, 3 * pack.per_session_value_cents)
+        self.assertEqual(amount, 4 * pack.per_session_value_cents)
         self.assertEqual(pack.sessions_left, 0)
         self.assertEqual(pack.status, PackagePurchase.Status.REFUNDED)
 
@@ -302,12 +301,20 @@ class ReviewTests(Base):
 
 class SearchTests(Base):
     def test_only_approved_verified_coaches_appear(self):
-        expired = make_coach(first="Expired", bg_expires_on=timezone.localdate() - timedelta(days=1))
+        """Dec 6: listed only when approved, cleared for training, every screening step current and Stripe connected."""
+        from compliance.models import AthleteRecord
+        expired = make_coach(first="Expired")
+        AthleteRecord.objects.filter(user=expired.user).update(screening_valid_until=timezone.localdate() - timedelta(days=1))
         pending = make_coach(first="Pending", status=CoachProfile.Status.SUBMITTED)
-        no_roster = make_coach(first="Roster", roster_verified=False)
+        uncleared = make_coach(first="Uncleared")
+        AthleteRecord.objects.filter(user=uncleared.user).update(cleared_training=False)
+        no_stripe = make_coach(first="Nostripe")
+        AthleteRecord.objects.filter(user=no_stripe.user).update(charges_enabled=False)
+        review = make_coach(first="Review")
+        AthleteRecord.objects.filter(user=review.user).update(bg_status="consider")
         ids = {r["coach"].pk for r in search()}
         self.assertIn(self.coach.pk, ids)
-        self.assertFalse(ids & {expired.pk, pending.pk, no_roster.pk})
+        self.assertFalse(ids & {expired.pk, pending.pk, uncleared.pk, no_stripe.pk, review.pk})
 
     def test_new_coach_shows_new_and_is_not_ranked_last(self):
         reviewed = make_coach(first="Reviewed")

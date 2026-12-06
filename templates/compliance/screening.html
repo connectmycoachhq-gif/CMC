@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Screening · ConnectMyCoach{% endblock %}
+{% block content %}
+<div class="container section">{% include "core/_account_nav.html" %}
+  <h1>Screening and clearance</h1>
+  <p class="muted">Every coach and mentor finishes these steps before families can find them, and repeats them every {{ site.screening_valid_days }} days. Your profile stays hidden until all of them are done.</p>
+  <div class="layout-side"><div class="stack">
+
+  <section class="card" aria-labelledby="h-steps">
+    <div class="row-between"><h2 id="h-steps" class="mb-0">Your checklist</h2>
+      {% if a.screening_complete %}<span class="badge badge-ok">✓ Complete until {{ a.screening_valid_until|date:"M j, Y" }}</span>{% else %}<span class="badge badge-warn">Not complete</span>{% endif %}</div>
+    <ul class="checklist mt-1">
+      <li class="{% if a.confirms_18_plus %}done{% endif %}"><span class="mark" aria-hidden="true">{% if a.confirms_18_plus %}✓{% else %}1{% endif %}</span><div class="grow">
+        <strong>You're 18 or older</strong>
+        {% if not a.confirms_18_plus %}<form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="action" value="age">
+          <label class="check"><input type="checkbox" name="confirms_18_plus" value="1"> <span>I confirm I am 18 or older</span></label>
+          <button class="btn btn-sm mt-1">Confirm</button></form>{% endif %}</div></li>
+      {% for s in steps %}
+      <li class="{% if s.done %}done{% endif %}" id="step-{{ s.key }}"><span class="mark" aria-hidden="true">{% if s.done %}✓{% else %}{{ forloop.counter|add:1 }}{% endif %}</span><div class="grow">
+        <strong>{{ s.label }}</strong>
+        <div class="small muted">{% if s.done %}Done {{ s.done_on|date:"M j, Y" }} · renew by {{ s.expires|date:"M j, Y" }}{% if s.soon %} <span class="badge badge-warn">Renew soon</span>{% endif %}{% elif s.expired %}<span class="badge badge-bad">Expired {{ s.expires|date:"M j, Y" }}</span>{% else %}Done by {{ s.who }}{% endif %}</div>
+
+        {% if s.key == "id" %}
+          {% if a.id_status == "pending" %}<p class="small mb-0">Checking your ID with Stripe Identity…</p>
+          {% elif a.id_status == "failed" %}<p class="small mb-1">We couldn't verify your ID.</p>{% endif %}
+          {% if a.confirms_18_plus and not s.done or a.confirms_18_plus and s.soon %}{% if a.id_status != "pending" %}
+          <form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="action" value="identity">
+            <p class="small mb-1">You'll photograph a government ID and take a selfie. Stripe checks them and confirms your age; ConnectMyCoach never stores the images.</p>
+            {% if identity.name == "simulated" %}<p class="test-note small">Test mode: the ID check passes straight away. With Stripe Identity configured, this opens Stripe's secure check.</p>{% endif %}
+            <button class="btn btn-sm">{% if s.done %}Renew ID check{% else %}Verify my ID{% endif %}</button></form>{% endif %}{% endif %}
+
+        {% elif s.key == "background" %}
+          {% if a.bg_status == "pending" %}<p class="small mb-0">{% if a.bg_renewing %}Your yearly re-check is in progress. Your current result still counts until it runs out.{% else %}In progress with {{ a.get_bg_provider_display }}. We'll email you when it's back.{% endif %}</p>
+          {% elif a.bg_status == "consider" or a.bg_status == "pre_adverse" %}<p class="small mb-0">Your report is with ConnectMyCoach for review. If anything in it may affect you, we'll send you a notice, a copy of your rights and time to respond before any decision.</p>
+          {% elif a.bg_status == "adverse" %}<p class="small mb-0">We sent you an adverse action notice by email. Please contact us with any questions.</p>
+          {% elif a.confirms_18_plus and not s.done or a.confirms_18_plus and s.soon %}
+          <form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="action" value="background">
+            <p class="small mb-1">Criminal records and the national sex-offender registry, through {{ a.get_bg_provider_display }}. First you'll see the legal disclosure, sign an authorization and receive a summary of your rights.{% if site.screening_fee_payer == "player" and site.screening_fee_cents %} The check costs {{ site.screening_fee_cents|money }}.{% else %} ConnectMyCoach pays for it.{% endif %}</p>
+            <button class="btn btn-sm">{% if s.done %}Start yearly re-check{% else %}Start background check{% endif %}</button></form>{% endif %}
+
+        {% elif s.key == "roster" %}
+          {% if not s.done %}<p class="small mb-0">We check your college roster page and soccer history. Nothing for you to do unless we contact you.</p>{% endif %}
+
+        {% elif s.key == "references" %}
+          <ul class="plain small mt-1">{% for r in references %}<li>{{ r.name }} · {{ r.get_relationship_display }}{% if r.organization %}, {{ r.organization }}{% endif %} · <span class="badge {% if r.status == 'checked' %}badge-ok{% elif r.status == 'pending' %}badge-muted{% else %}badge-warn{% endif %}">{{ r.get_status_display }}</span>
+            {% if r.status == "pending" %}<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="action" value="remove_reference"><input type="hidden" name="ref" value="{{ r.pk }}"><button class="link-btn small">Remove</button></form>{% endif %}</li>{% empty %}<li class="muted">No references yet.</li>{% endfor %}</ul>
+          {% if references|length < max_refs %}<details class="mt-1" {% if not references %}open{% endif %}><summary>Add a reference</summary>
+            <form method="post" class="form mt-1">{% csrf_token %}<input type="hidden" name="action" value="reference">
+              {% for f in ref_form %}{% include "core/_field.html" with field=f %}{% endfor %}
+              <p class="small muted">A coach, teacher or employer who has known you for at least a year. Not a family member. We contact them by email.</p>
+              <button class="btn btn-sm">Add reference</button></form></details>{% endif %}
+
+        {% elif s.key == "training" %}
+          {% if a.training_submitted_on and not a.training_completed_on or a.training_submitted_on and a.training_submitted_on > a.training_completed_on %}<p class="small mb-1">Certificate from {{ a.training_submitted_on|date:"M j, Y" }} uploaded, waiting for us to check it.</p>{% endif %}
+          {% if not s.done or s.soon %}<details class="mt-1"><summary>Upload a certificate</summary>
+            <p class="small">Complete the U.S. Center for SafeSport's free "SafeSport Trained" course (or an equivalent abuse-prevention course) and upload the certificate.</p>
+            <form method="post" enctype="multipart/form-data" class="form">{% csrf_token %}<input type="hidden" name="action" value="training">
+              {% for f in training_form %}{% include "core/_field.html" with field=f %}{% endfor %}
+              <button class="btn btn-sm">Upload</button></form></details>{% endif %}
+
+        {% elif s.key == "conduct" %}
+          {% if not conduct_current %}<details class="mt-1" open><summary>Read and sign{% if conduct %} (version {{ conduct.version }}){% endif %}</summary>
+            {% if conduct %}<div class="waiver-text mt-1">{{ conduct.body }}</div>{% endif %}
+            <form method="post" class="form mt-1">{% csrf_token %}<input type="hidden" name="action" value="conduct">
+              <div class="field"><label for="signed_name">Type your full name to sign</label><input id="signed_name" type="text" name="signed_name" autocomplete="name" placeholder="{{ user.get_full_name }}"></div>
+              <button class="btn btn-sm">Sign the code of conduct</button></form></details>
+          {% else %}<p class="small muted mb-0">Signed as {{ a.conduct_signed_name }}.</p>{% endif %}
+        {% endif %}
+      </div></li>
+      {% endfor %}
+    </ul>
+  </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card"><h3>Your profile</h3>
+      <p class="mb-1"><strong>{{ a.profile_mode_label }}</strong></p>
+      {% if not a.is_named %}<p class="small">Families see <strong>“{{ a.credential_line }}”</strong> instead of your name, school and photo. Logged-in parents see who you are when they book.</p>{% endif %}
+      <p class="small muted">ConnectMyCoach records what your school has confirmed in writing. Current players get a named NIL profile only after that confirmation.</p>
+      <ul class="plain small">{% for label, p, live, cleared in profiles %}<li>{{ label }}: {% if live %}<span class="badge badge-ok">Live</span> <a href="{{ p.get_absolute_url }}">View</a>{% elif not cleared %}<span class="badge badge-muted">Not cleared yet</span>{% else %}<span class="badge badge-warn">Hidden until screening is done</span>{% endif %}</li>{% endfor %}</ul>
+    </section>
+    <section class="card"><h3>Stripe account</h3>
+      {% if a.can_take_payments %}<p class="mb-1"><span class="badge badge-ok">✓ Connected</span></p><p class="small muted mb-0">Families pay your own Stripe account directly, for coaching and mentorship alike.</p>
+      {% else %}<p class="small">Families pay you directly through your own Stripe account. ConnectMyCoach never sees your bank details.</p>
+        <form method="post">{% csrf_token %}<input type="hidden" name="action" value="stripe"><button class="btn btn-block">Connect Stripe</button></form>{% endif %}
+    </section>
+    <section class="card"><h3>NIL</h3><p class="small mb-1">Your earnings here are NIL income. See your running totals and your school disclosure.</p><a class="btn btn-ghost btn-block" href="{% url 'compliance:nil' %}">NIL records</a></section>
+  </aside></div>
+</div>
+{% endblock %}

@@ -164,7 +164,7 @@ class CoachProfile(models.Model):
         super().save(*args, **kwargs)
 
     def get_absolute_url(self):
-        return reverse("coaches:profile", args=[self.slug])
+        return reverse("coaches:profile", args=[self.url_key])
 
     # ----- display helpers -----
     @property
@@ -226,18 +226,83 @@ class CoachProfile(models.Model):
             out.append(("sibling", "Sibling pair"))
         return out
 
+    def family_price_for(self, session_type, length):
+        """What a family pays for one session, all in (Dec 6: built from the player's rate)."""
+        from bookings.pricing import family_price
+        rate = self.price_for(session_type, length)
+        return family_price(rate) if rate else None
+
     @property
     def price_from(self):
-        prices = [self.price_for(t, n) for t, _ in self.session_types for n in LENGTHS]
+        """Lowest all-in price a family can pay for one session (shown in search and on cards)."""
+        prices = [self.family_price_for(t, n) for t, _ in self.session_types for n in LENGTHS]
         prices = [p for p in prices if p]
         return min(prices) if prices else None
 
     @property
     def rate_table(self):
+        """The player's own rates (what they receive)."""
         rows = []
         for t, label in self.session_types:
             rows.append({"type": t, "label": label, "prices": [(n, self.price_for(t, n)) for n in LENGTHS]})
         return rows
+
+    @property
+    def family_rate_table(self):
+        """The all-in prices families see."""
+        rows = []
+        for t, label in self.session_types:
+            rows.append({"type": t, "label": label, "prices": [(n, self.family_price_for(t, n)) for n in LENGTHS]})
+        return rows
+
+    # ----- anonymous profiles (F-04, F-13, F-30) -----
+    @property
+    def is_anonymous(self):
+        """Current players without written school clearance appear credential-only: no name, photo or school."""
+        return not self.athlete.is_named
+
+    @property
+    def url_key(self):
+        return f"p-{self.athlete.public_ref}" if self.is_anonymous else self.slug
+
+    @property
+    def call_name(self):
+        """How public pages refer to the player in a sentence: their first name, or "this coach" when anonymous."""
+        return "this coach" if self.is_anonymous else self.first_name
+
+    @property
+    def school_line(self):
+        """The school, or the conference only for anonymous profiles."""
+        return (self.athlete.conference or "college soccer") if self.is_anonymous else self.university
+
+    @property
+    def listing_name(self):
+        return self.athlete.credential_line if self.is_anonymous else self.public_name
+
+    @property
+    def athlete(self):
+        from compliance.services import athlete_for
+        return athlete_for(self.user)
+
+    def sync_packs(self):
+        """Keep the formula packs in step with the 60-minute 1-on-1 rate and Settings (Dec 6, F-19)."""
+        from bookings.pricing import pack_specs
+        from core.models import SiteSettings
+
+        site = SiteSettings.get()
+        specs = {sp.kind: sp for sp in pack_specs(self.price_60, site)} if self.offers_one_on_one and self.price_60 else {}
+        existing = {o.kind: o for o in self.package_offers.filter(kind__in=[PackageOffer.Kind.SMALL, PackageOffer.Kind.TOP])}
+        for kind, sp in specs.items():
+            o = existing.get(kind) or PackageOffer(coach=self, kind=kind, session_type="one_on_one", length_minutes=60)
+            o.sessions, o.total_price_cents, o.player_share_cents = sp.sessions, sp.total_cents, sp.player_share_cents
+            o.expiry_days = site.package_default_expiry_days
+            o.is_active = not o.switched_off
+            o.save()
+        for kind, o in existing.items():
+            if kind not in specs and o.is_active:
+                o.is_active = False
+                o.save(update_fields=["is_active"])
+        self.package_offers.filter(kind=PackageOffer.Kind.CUSTOM, is_active=True).update(is_active=False)
 
     # ----- trust and search eligibility (F-12, F-13) -----
     @property
@@ -246,13 +311,14 @@ class CoachProfile(models.Model):
 
     @property
     def is_verified(self):
-        return self.bg_in_date and self.roster_verified
+        """Dec 6 (F-12): the player's screening record is complete and current."""
+        return self.athlete.screening_complete
 
     @property
     def is_public(self):
         return (
             self.status == self.Status.APPROVED
-            and self.is_verified
+            and self.athlete.can_list("training")
             and self.user.is_active
             and not self.user.is_suspended
         )
@@ -298,7 +364,7 @@ class CoachProfile(models.Model):
         )
         return [
             {"key": "profile", "label": "Complete your profile, rates, fields and availability", "done": not self.missing_profile_fields, "who": "you", "url": "coaches:edit_profile"},
-            {"key": "payouts", "label": "Connect payouts with Stripe", "done": self.payouts_enabled, "who": "you", "url": "coaches:payouts"},
+            {"key": "payouts", "label": "Connect your Stripe account (families pay you directly)", "done": self.athlete.can_take_payments, "who": "you", "url": "coaches:payouts"},
             {"key": "compliance", "label": "Confirm age, school approval and visa status", "done": compliance_ok, "who": "you", "url": "coaches:compliance"},
             {"key": "agreement", "label": "Sign the independent contractor agreement", "done": agreed, "who": "you", "url": "coaches:compliance"},
             {"key": "training", "label": "Upload your abuse-prevention training certificate", "done": bool(self.safesport_certificate) or bool(self.safesport_completed_on), "who": "you", "url": "coaches:compliance"},
@@ -312,7 +378,7 @@ class CoachProfile(models.Model):
 
     @property
     def can_be_approved(self):
-        return all(i["done"] for i in self.application_checklist()) and self.on_f1_visa is False and self.payouts_enabled
+        return all(i["done"] for i in self.application_checklist()) and self.on_f1_visa is False and self.athlete.can_take_payments
 
 
 class Field(models.Model):
@@ -377,15 +443,24 @@ class CalendarBusy(models.Model):
 
 
 class PackageOffer(models.Model):
-    """A session pack a coach sells (F-19)."""
+    """A session pack (F-19). Since Dec 6 packs are built by formula from the player's rate (`bookings.pricing`):
+    a small pack and the fixed-price top package. The player can switch each one off but doesn't set its price."""
+
+    class Kind(models.TextChoices):
+        SMALL = "small", "Small pack"
+        TOP = "top", "Top package"
+        CUSTOM = "custom", "Custom pack (before Dec 6)"
 
     coach = models.ForeignKey(CoachProfile, on_delete=models.CASCADE, related_name="package_offers")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.CUSTOM)
     sessions = models.PositiveSmallIntegerField()
     session_type = models.CharField(max_length=12, choices=[("one_on_one", "1-on-1"), ("sibling", "Sibling pair")], default="one_on_one")
     length_minutes = models.PositiveSmallIntegerField(choices=[(n, f"{n} minutes") for n in LENGTHS], default=60)
-    total_price_cents = models.PositiveIntegerField()
+    total_price_cents = models.PositiveIntegerField(help_text="What the family pays for the pack, all in")
+    player_share_cents = models.PositiveIntegerField(default=0, help_text="Sessions x the player's package rate")
     expiry_days = models.PositiveSmallIntegerField(default=90)
     is_active = models.BooleanField(default=True)
+    switched_off = models.BooleanField(default=False, help_text="The player turned this pack off")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -400,7 +475,14 @@ class PackageOffer(models.Model):
 
     @property
     def single_price_cents(self):
-        return self.coach.price_for(self.session_type, self.length_minutes) or 0
+        """The family's single-session price for the same kind of session."""
+        from bookings.pricing import family_price
+        rate = self.coach.price_for(self.session_type, self.length_minutes)
+        return family_price(rate) if rate else 0
+
+    @property
+    def per_session_player_cents(self):
+        return self.player_share_cents // self.sessions if self.sessions else 0
 
     @property
     def saving_cents(self):

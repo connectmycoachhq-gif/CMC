@@ -205,50 +205,6 @@ class BlockDateForm(forms.Form):
     note = forms.CharField(max_length=120, required=False, label="Reason (only you see this)")
 
 
-class PackageOfferForm(forms.ModelForm):
-    total_price = dollars_field("Total price for the pack", required=True)
-    sessions = forms.TypedChoiceField(coerce=int)
-
-    class Meta:
-        model = PackageOffer
-        fields = ["sessions", "session_type", "length_minutes", "expiry_days"]
-        labels = {"expiry_days": "Sessions expire after (days)"}
-
-    def __init__(self, *args, coach=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.coach = coach
-        site = SiteSettings.get()
-        self.fields["sessions"].choices = [(n, f"{n} sessions") for n in site.package_size_list]
-        self.fields["expiry_days"].initial = site.package_default_expiry_days
-
-    def clean(self):
-        data = super().clean()
-        site = SiteSettings.get()
-        single = self.coach.price_for(data.get("session_type"), data.get("length_minutes") or 60) if self.coach else None
-        if not single:
-            raise forms.ValidationError("Set a single-session price for that session type and length first.")
-        total = to_cents(data.get("total_price"))
-        n = data.get("sessions") or 1
-        full = single * n
-        if total is None or total <= 0:
-            self.add_error("total_price", "Enter a price.")
-        elif total > full:
-            self.add_error("total_price", f"A pack can't cost more than {n} single sessions (${full / 100:,.0f}).")
-        elif full and (full - total) * 100 / full > site.package_max_discount_pct:
-            self.add_error("total_price", f"The largest discount allowed is {site.package_max_discount_pct}% (at least ${full * (100 - site.package_max_discount_pct) / 10000:,.0f}).")
-        if data.get("expiry_days") and not 14 <= data["expiry_days"] <= 365:
-            self.add_error("expiry_days", "Choose between 14 and 365 days.")
-        return data
-
-    def save(self, commit=True):
-        obj = super().save(commit=False)
-        obj.coach = self.coach
-        obj.total_price_cents = to_cents(self.cleaned_data["total_price"])
-        if commit:
-            obj.save()
-        return obj
-
-
 class ComplianceForm(forms.ModelForm):
     on_f1_visa = forms.TypedChoiceField(
         label="Are you on an F-1 student visa?", choices=[("", "Choose one"), ("no", "No"), ("yes", "Yes")],

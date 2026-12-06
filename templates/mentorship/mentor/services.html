@@ -1,33 +1,47 @@
 {% extends "mentorship/mentor/base.html" %}
 {% block mtitle %}Your services{% endblock %}
-{% block heading %}Services and pricing{% endblock %}
-{% block actions %}<a class="btn" href="{% url 'mentorship:mentor_package_new' %}">New package</a>{% endblock %}
+{% block heading %}Calls, plans and film reviews{% endblock %}
+{% block actions %}{% if site.mentor_film_reviews_enabled %}<a class="btn" href="{% url 'mentorship:mentor_package_new' %}?template=full_game">New film review</a>{% endif %}{% endblock %}
 {% block mentor %}
-<p class="muted">You set your prices. ConnectMyCoach keeps a <strong>{{ site.mentor_commission_pct|floatformat:"-2" }}%</strong> platform commission on each booking and pays card processing costs; you keep the rest. Prices between ${{ site.mentor_min_price_dollars }} and ${{ site.mentor_max_price_dollars }}.</p>
-{% if not has30 or not has60 %}<div class="alert alert-info">Every mentor offers a 30-minute and a 60-minute live session.
-  {% if not has30 %}<a href="{% url 'mentorship:mentor_package_new' %}?template=live_30">Create your 30-minute session</a>{% endif %}{% if not has30 and not has60 %} and {% endif %}{% if not has60 %}<a href="{% url 'mentorship:mentor_package_new' %}?template=live_60">your 60-minute session</a>{% endif %}.</div>{% endif %}
+<p class="muted">Calls and plans are the same for every mentor and set by ConnectMyCoach. Families pay one all-in price straight to your own Stripe account; ConnectMyCoach takes a <strong>{{ site.mentor_commission_pct|floatformat:"-2" }}%</strong> platform fee{% if site.mentor_processing_from == "player" %} and Stripe's card processing comes out of your share{% else %}, which also covers Stripe's card processing{% endif %}. Each receipt itemizes your share, the platform fee and processing.</p>
 
+<h2>Your calls and plans</h2>
 <div class="package-list">
-  {% for p in packages %}
-  <article class="package-card{% if p.kind != 'specialized' %} is-core{% endif %}"{% if not p.is_active %} style="opacity:.7"{% endif %}>
+  {% for p in platform %}
+  <article class="package-card is-core">
+    <div class="top"><div><h3>{{ p.title }}</h3>
+      <div class="meta"><span>{{ p.length_label }}</span><span>Set by ConnectMyCoach</span></div></div>
+      <div class="right"><div class="amount">{% if p.is_intro %}Free{% else %}{{ p.price_cents|money }}{% endif %}</div>
+        <div class="small muted">{% if p.is_intro %}{% if site.mentor_intro_pay_cents %}ConnectMyCoach pays you {{ site.mentor_intro_pay_cents|money }}{% else %}Unpaid intro{% endif %}{% else %}You receive {{ p.q.mentor_net_cents|money }} · about {{ p.q.per_call_cents|money }} a call{% endif %}</div></div></div>
+    <p class="small mb-0">{{ p.description|truncatechars:240 }}</p>
+  </article>
+  {% empty %}<div class="card empty"><p class="mb-0">Your calls and plans appear here once your profile is approved.</p></div>{% endfor %}
+</div>
+<p class="small muted mt-1">Every call is a parent-visible video call: the link goes only to the parent's account, and a parent is present. Families book plan calls from your calendar, so keep your availability up to date.</p>
+
+{% if site.mentor_film_reviews_enabled %}
+<h2 class="mt-4">Film reviews (optional)</h2>
+<p class="muted">Written reviews of footage the family uploads. You set the price between ${{ site.mentor_min_price_dollars }} and ${{ site.mentor_max_price_dollars }}.</p>
+<div class="package-list">
+  {% for p in reviews %}
+  <article class="package-card"{% if not p.is_active %} style="opacity:.7"{% endif %}>
     <div class="top"><div><h3>{{ p.title }} {% if not p.is_active %}<span class="badge badge-muted">Hidden</span>{% endif %}</h3>
-      <div class="meta"><span>{{ p.get_kind_display }}</span><span>{{ p.length_label }}</span>{% if p.category %}<span>{{ p.category.name }}</span>{% endif %}</div></div>
-      <div class="right"><div class="amount">{{ p.price_cents|money }}</div><div class="small muted">You earn {{ p.q.mentor_earnings_cents|money }}</div></div></div>
+      <div class="meta"><span>{{ p.length_label }}</span>{% if p.category %}<span>{{ p.category.name }}</span>{% endif %}</div></div>
+      <div class="right"><div class="amount">{{ p.price_cents|money }}</div><div class="small muted">You receive {{ p.q.mentor_net_cents|money }}</div></div></div>
     <p class="small mb-0">{{ p.description|truncatechars:220 }}</p>
     <div class="row"><a class="btn btn-ghost" href="{% url 'mentorship:mentor_package' p.pk %}">Edit</a>
       <form method="post" action="{% url 'mentorship:mentor_package_toggle' p.pk %}" class="mb-0">{% csrf_token %}<button class="btn btn-ghost">{% if p.is_active %}Hide{% else %}Make available{% endif %}</button></form></div>
   </article>
-  {% empty %}<div class="card empty">{% include "core/_icon.html" with name="briefcase" %}<p class="mb-0">No packages yet. Start with your 30 and 60 minute sessions.</p></div>{% endfor %}
+  {% endfor %}
 </div>
-
-<h2 class="mt-4">Add a specialized package</h2>
-<p class="muted">Start from a template and make it yours: change anything, including the price.</p>
-<div class="value-grid cols-3">
+<div class="value-grid cols-3 mt-2">
   <a class="value-card" href="{% url 'mentorship:mentor_package_new' %}?template=full_game"><span class="icon-badge">{% include "core/_icon.html" with name="film" %}</span><h3>Full-Game Film Analysis</h3><p>Positioning, decisions and off-the-ball movement, with timestamps.</p></a>
   <a class="value-card" href="{% url 'mentorship:mentor_package_new' %}?template=highlight"><span class="icon-badge">{% include "core/_icon.html" with name="play" %}</span><h3>Highlight Film Review</h3><p>How a college coach sees the reel: clips, order, length and first impression.</p></a>
-  <a class="value-card" href="{% url 'mentorship:mentor_package_new' %}?template=recruiting"><span class="icon-badge">{% include "core/_icon.html" with name="compass" %}</span><h3>College Recruiting Consultation</h3><p>Timelines, divisions, emails to coaches and a target school list.</p></a>
-  <a class="value-card" href="{% url 'mentorship:mentor_package_new' %}?template=development"><span class="icon-badge">{% include "core/_icon.html" with name="trend" %}</span><h3>Player Development Consultation</h3><p>A personalized training plan for position, level and goals.</p></a>
-  <a class="value-card" href="{% url 'mentorship:mentor_package_new' %}?template=qa"><span class="icon-badge">{% include "core/_icon.html" with name="graduation" %}</span><h3>College Soccer Q&amp;A</h3><p>Life as a college player: schedules, academics, team culture.</p></a>
   <a class="value-card" href="{% url 'mentorship:mentor_package_new' %}?template=evaluation"><span class="icon-badge">{% include "core/_icon.html" with name="target" %}</span><h3>Complete Player Evaluation</h3><p>Game and training footage, a full evaluation and an action plan.</p></a>
 </div>
+{% endif %}
+
+{% if retired %}<h2 class="mt-4">Retired</h2>
+<p class="small muted">Sessions you priced yourself before the plans launched. Families can no longer book them; past bookings keep their details.</p>
+<ul class="small">{% for p in retired %}<li>{{ p.title }} ({{ p.price_cents|money }})</li>{% endfor %}</ul>{% endif %}
 {% endblock %}

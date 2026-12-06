@@ -44,7 +44,8 @@
     </form>
   </div>
   <aside class="card sticky summary">
-    <div class="row mb-2">{% avatar coach "sm" %}<div><strong>{{ coach.public_name }}</strong><div class="small muted">{{ coach.university }}</div></div></div>
+    <div class="row mb-2">{% avatar coach "sm" %}<div><strong>{{ coach.user.get_full_name }}</strong><div class="small muted">{{ coach.university }}</div></div></div>
+    {% if coach.is_anonymous %}<p class="small muted">This current college player's profile is credential-only in public. As a signed-in parent you see who they are before you pay; please keep it private.</p>{% endif %}
     <dl class="kv"><dt>When</dt><dd>{{ start|et:"l, F j" }}<br>{{ start|et:"g:i A" }} to {{ end|et:"g:i A" }} ET</dd>
       <dt>Player</dt><dd>{{ player.first_name }}{% if second %} and {{ second.first_name }}{% endif %}</dd>
       <dt>Where</dt><dd>{% if field %}{{ field.name }}, {{ field.city }}{% else %}{{ family_address }}{% endif %}</dd>
@@ -53,13 +54,12 @@
     <table class="price-lines">
       {% if pack %}<tr><td>Paid with your package</td><td>{{ pack.sessions_left }} left → {{ pack.sessions_left|add:"-1" }}</td></tr>
       {% else %}
-        {% if offer %}<tr><td>{{ offer.sessions }}-session package</td><td>{{ quote.price_cents|money }}</td></tr>{% else %}<tr><td>{{ length }}-minute session</td><td>{{ quote.price_cents|money }}</td></tr>{% endif %}
-        {% if quote.family_cents != quote.price_cents %}<tr><td>Booking fee</td><td>{{ booking_fee|money }}</td></tr>{% endif %}
-        {% if credit %}<tr><td>Account credit</td><td>-{{ credit|money }}</td></tr>{% endif %}
+        {% if offer %}<tr><td>{{ offer.sessions }}-session package ({{ offer.per_session_cents|money }} a session)</td><td>{{ due|money }}</td></tr>{% else %}<tr><td>{{ length }}-minute session</td><td>{{ due|money }}</td></tr>{% endif %}
       {% endif %}
       <tr class="total"><td>{% if request_mode and charge %}Card hold today{% else %}Total today{% endif %}</td><td>{{ charge|money }}</td></tr>
     </table>
-    <p class="small mt-2 mb-0"><a href="{% url 'bookings:details' coach.slug %}?start={{ start.isoformat|urlencode }}&length={{ length }}&type={{ session_type }}">Edit details</a></p>
+    {% if charge %}<p class="small muted mt-1 mb-0">All in: no booking fee is added. You pay {{ coach.first_name }} directly through Stripe, and your receipt itemizes the coach's rate, the platform fee and card processing.</p>{% endif %}
+    <p class="small mt-2 mb-0"><a href="{% url 'bookings:details' coach.url_key %}?start={{ start.isoformat|urlencode }}&length={{ length }}&type={{ session_type }}">Edit details</a></p>
   </aside></div>
 </div>
 {% endblock %}

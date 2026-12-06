@@ -2,6 +2,8 @@
 from django.db.models import Prefetch
 from django.utils import timezone
 
+from compliance.models import listable_q
+
 from bookings.slots import bulk_next_slot
 from core.geo import miles_between
 
@@ -19,8 +21,8 @@ def public_coaches():
     today = timezone.localdate()
     return (
         CoachProfile.objects.filter(
-            status=CoachProfile.Status.APPROVED, bg_status="clear", bg_expires_on__gte=today, roster_verified=True,
-            user__is_active=True, user__is_suspended=False,
+            listable_q("user__athlete__", "training"),
+            status=CoachProfile.Status.APPROVED, user__is_active=True, user__is_suspended=False,
         )
         .select_related("user")
         .prefetch_related(Prefetch("fields", queryset=Field.objects.all()), "availability_rules", "blocked_dates")

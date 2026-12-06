@@ -1,0 +1,23 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}Flagged messages{% endblock %}
+{% block owner %}
+<h1>Flagged messages (F-32)</h1>
+<p class="muted">Messages that mention a payment app (Venmo, Cash App, Zelle, PayPal), a phone number, or paying outside ConnectMyCoach, before or after a booking. Contact details are hidden from the other person until a booking exists; flagging never stops. Removing an account suspends it, hides and cancels any coach or mentor profile with full refunds to families, and tells the person why.</p>
+<nav class="tabs mb-2" aria-label="Filter">{% for v, label in statuses %}<a href="?status={{ v }}" class="{% if status == v %}is-active{% endif %}">{{ label }}</a>{% endfor %}<a href="?status=all" class="{% if status == 'all' %}is-active{% endif %}">All</a></nav>
+<div class="stack">
+{% for r in rows %}{% with m=r.m %}
+<section class="card">
+  <div class="row-between"><div><strong>{{ m.sender.get_full_name }}</strong> <span class="small muted">({{ m.sender.get_role_display|default:m.sender.role }}{% if m.sender.is_suspended %}, suspended{% endif %}) to {% if m.sender.is_family %}{{ m.thread.counterpart_user.get_full_name }}{% else %}{{ m.thread.family.user.get_full_name }}{% endif %} · {{ m.created_at|et:"M j, Y g:i A" }} ET</span></div>
+    <div class="row"><span class="badge badge-warn">{{ m.flag_reasons }}</span><span class="badge {% if r.booked %}badge-muted{% else %}badge-new{% endif %}">{% if r.booked %}After a booking{% else %}Before any booking{% endif %}</span>{% if r.prior %}<span class="badge badge-bad">{{ r.prior }} earlier flag{{ r.prior|pluralize }}</span>{% endif %}</div></div>
+  <blockquote class="mt-1" style="white-space:pre-wrap;border-left:3px solid var(--line);padding-left:12px;margin-left:0">{{ m.body }}</blockquote>
+  <p class="small"><a href="{% url 'owner:thread' m.thread.pk %}">Open the conversation</a></p>
+  {% if m.review == "open" %}
+  <form method="post" class="form">{% csrf_token %}<input type="hidden" name="message" value="{{ m.pk }}">
+    <div class="field"><label for="reason{{ m.pk }}">Note or reason (sent to the person if you warn or remove)</label><input id="reason{{ m.pk }}" type="text" name="reason"></div>
+    <div class="row"><button class="btn btn-sm btn-ghost" name="action" value="ok">Fine</button><button class="btn btn-sm btn-outline" name="action" value="warn">Send a warning</button>
+      <button class="btn btn-sm btn-danger" name="action" value="remove" data-confirm="Remove {{ m.sender.get_full_name }}'s account? Their profiles are hidden and upcoming bookings cancelled with refunds.">Remove account</button></div></form>
+  {% else %}<p class="small muted mb-0">{{ m.get_review_display }}{% if m.reviewed_by %} by {{ m.reviewed_by.email }}{% endif %} {{ m.reviewed_at|et:"M j, Y" }}</p>{% endif %}
+</section>
+{% endwith %}{% empty %}<p class="muted">Nothing here.</p>{% endfor %}
+</div>
+{% endblock %}

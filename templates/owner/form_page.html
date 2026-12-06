@@ -1,7 +1,21 @@
 {% extends "owner/base_owner.html" %}
-{% block otitle %}{{ title }}{% endblock %}
+{% block otitle %}{{ title }}{% if pricing_examples %}
+<section class="card mt-2" style="max-width:760px"><h2>What families pay with these settings</h2>
+  <p class="small muted">One all-in price. The player always gets their full rate (single) or package rate; Stripe processing comes out of the platform fee (gross-up).</p>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Player's rate</th><th class="num">Single session</th><th class="num">Platform fee</th><th class="num">Processing</th><th>Packs</th></tr></thead><tbody>
+  {% for e in pricing_examples %}<tr><td>{{ e.rate|money }}</td><td class="num">{{ e.single.total_cents|money }}</td><td class="num">{{ e.single.fee_cents|money }}</td><td class="num">{{ e.single.processing_cents|money }}</td>
+    <td>{% for p in e.packs %}{{ p.sessions }} sessions {{ p.total_cents|money }} ({{ p.per_session_cents|money }} each, player {{ p.player_share_cents|money }}){% if not forloop.last %}<br>{% endif %}{% empty %}none{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+</section>{% endif %}
+{% endblock %}
 {% block owner %}
 {% if back %}<p><a href="{{ back }}">← Back</a></p>{% endif %}
 <h1>{{ title }}</h1>{% if intro %}<p class="muted">{{ intro }}</p>{% endif %}
 <form method="post" class="form card" style="max-width:760px" {% if multipart %}enctype="multipart/form-data"{% endif %}>{% csrf_token %}{% include "core/_form.html" %}<div class="row"><button class="btn">Save</button>{% if obj %}<button class="btn btn-ghost" name="action" value="delete" data-confirm="Delete this?" formnovalidate>Delete</button>{% endif %}</div></form>
+{% if pricing_examples %}
+<section class="card mt-2" style="max-width:760px"><h2>What families pay with these settings</h2>
+  <p class="small muted">One all-in price. The player always gets their full rate (single) or package rate; Stripe processing comes out of the platform fee (gross-up).</p>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Player's rate</th><th class="num">Single session</th><th class="num">Platform fee</th><th class="num">Processing</th><th>Packs</th></tr></thead><tbody>
+  {% for e in pricing_examples %}<tr><td>{{ e.rate|money }}</td><td class="num">{{ e.single.total_cents|money }}</td><td class="num">{{ e.single.fee_cents|money }}</td><td class="num">{{ e.single.processing_cents|money }}</td>
+    <td>{% for p in e.packs %}{{ p.sessions }} sessions {{ p.total_cents|money }} ({{ p.per_session_cents|money }} each, player {{ p.player_share_cents|money }}){% if not forloop.last %}<br>{% endif %}{% empty %}none{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+</section>{% endif %}
 {% endblock %}

@@ -1,0 +1,85 @@
+{% extends "owner/base_owner.html" %}
+{% block otitle %}{{ a.user.get_full_name }} · player record{% endblock %}
+{% block owner %}
+<p class="small"><a href="{% url 'owner:athletes' %}">← Player records</a></p>
+<div class="row-between"><div><h1 class="mb-0">{{ a.user.get_full_name }}</h1>
+  <p class="muted mb-0">{{ a.get_playing_status_display }} · {{ a.school|default:"school not set" }}{% if a.conference %} ({{ a.conference }}){% endif %} · {{ a.user.email }}</p></div>
+  <div class="row">{% if coach %}<a class="btn btn-ghost" href="{% url 'owner:coach' coach.pk %}">Coach profile</a>{% endif %}{% if mentor %}<a class="btn btn-ghost" href="{% url 'owner:mentor' mentor.pk %}">Mentor profile</a>{% endif %}</div></div>
+
+<div class="grid grid-3 mt-2">
+  <div class="stat"><p class="label">Families see</p><p class="value" style="font-size:1.05rem">{% if a.is_named %}{{ a.user.get_full_name }}{% else %}“{{ a.credential_line }}”{% endif %}</p><p class="delta">{{ a.profile_mode_label }}</p></div>
+  <div class="stat"><p class="label">Screening</p><p class="value" style="font-size:1.05rem">{% if a.screening_complete %}Current until {{ a.screening_valid_until|date:"M j, Y" }}{% else %}Incomplete{% endif %}</p><p class="delta">Re-checked yearly; the profile hides when a step runs out</p></div>
+  <div class="stat"><p class="label">Stripe (direct charges)</p><p class="value" style="font-size:1.05rem">{% if a.can_take_payments %}Connected{% else %}Not connected{% endif %}</p><p class="delta">{{ a.stripe_account_id|default:"no account" }}{% if a.processing_credit_cents %} · owed {{ a.processing_credit_cents|money }} processing{% endif %}</p></div>
+</div>
+<p class="small mt-1">Listed for training: {% if coach %}{% if coach.is_public %}<span class="badge badge-ok">Yes</span>{% else %}<span class="badge badge-muted">No</span>{% endif %}{% else %}no coach profile{% endif %} · Listed for mentorship: {% if mentor %}{% if mentor.is_public %}<span class="badge badge-ok">Yes</span>{% else %}<span class="badge badge-muted">No</span>{% endif %}{% else %}no mentor profile{% endif %}</p>
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Clearance (F-04, F-13, F-30)</h2>
+    <p class="small muted">Former players get a standard named profile. Current players get a named NIL profile only after their school confirms in writing; otherwise an anonymous, credential-only profile, with full identity shown to logged-in parents at booking.</p>
+    <form method="post" enctype="multipart/form-data" class="form">{% csrf_token %}<input type="hidden" name="action" value="clearance">
+      {% include "core/_form.html" with form=cform %}
+      {% if a.school_confirmation_file %}<p class="small"><a href="{% url 'owner:athlete_file' a.pk 'school' %}" target="_blank" rel="noopener">Open the school's written confirmation</a></p>{% endif %}
+      <button class="btn">Save clearance</button></form>
+    {% if a.clearance_updated_at %}<p class="small muted mt-1 mb-0">Last changed {{ a.clearance_updated_at|et:"M j, Y g:i A" }} ET{% if a.clearance_updated_by %} by {{ a.clearance_updated_by.email }}{% endif %}.</p>{% endif %}
+  </section>
+
+  <section class="card"><h2>Screening (F-12, F-14, F-21)</h2>
+    <ul class="checklist">
+      <li class="{% if a.confirms_18_plus %}done{% endif %}"><span class="mark">{% if a.confirms_18_plus %}✓{% endif %}</span><div class="grow">Confirms 18 or older</div></li>
+      {% for s in steps %}<li class="{% if s.done %}done{% endif %}"><span class="mark">{% if s.done %}✓{% endif %}</span><div class="grow">{{ s.label }}
+        <div class="small muted">{% if s.done %}{{ s.done_on|date:"M j, Y" }} · runs out {{ s.expires|date:"M j, Y" }}{% if s.soon %} <span class="badge badge-warn">Soon</span>{% endif %}{% elif s.expired %}<span class="badge badge-bad">Expired {{ s.expires|date:"M j, Y" }}</span>{% else %}Missing · {{ s.who }}{% endif %}</div>
+
+        {% if s.key == "id" %}<div class="small">Stripe Identity: {{ a.get_id_status_display }}{% if a.id_session_ref %} · <code>{{ a.id_session_ref }}</code>{% endif %}</div>
+          {% if a.id_status == "pending" %}<form method="post" class="row mt-1">{% csrf_token %}<input type="hidden" name="action" value="id_result"><button class="btn btn-sm" name="result" value="verified">Record verified</button><button class="btn btn-sm btn-ghost" name="result" value="failed">Record failed</button></form>{% endif %}
+
+        {% elif s.key == "background" %}<div class="small">{{ a.get_bg_provider_display }}: <strong>{{ a.get_bg_status_display }}</strong>{% if a.bg_report_ref %} · report <code>{{ a.bg_report_ref }}</code>{% endif %}{% if a.bg_fee_ref %} · fee <code>{{ a.bg_fee_ref }}</code>{% endif %}<br>
+            FCRA: disclosure {{ a.bg_disclosure_seen_at|date:"M j, Y"|default:"not seen" }} · consent {% if a.bg_consent_at %}signed “{{ a.bg_consent_name }}” {{ a.bg_consent_at|date:"M j, Y" }}{% else %}not signed{% endif %} · Summary of Rights {{ a.bg_rights_ack_at|date:"M j, Y"|default:"not given" }}</div>
+          {% if a.bg_status == "pending" %}<form method="post" class="form mt-1">{% csrf_token %}<input type="hidden" name="action" value="bg_result">
+            {% if simulated %}<p class="test-note small">Test mode: record the result the provider's webhook would send.</p>{% endif %}
+            <div class="row"><button class="btn btn-sm" name="result" value="clear">Clear</button><button class="btn btn-sm btn-outline" name="result" value="consider">Needs review</button></div></form>
+          {% elif a.bg_status == "consider" %}
+            <details class="panel mt-1" open><summary>Report needs review</summary>
+              <form method="post" class="form">{% csrf_token %}<input type="hidden" name="action" value="pre_adverse">
+                <p class="small">FCRA step 1: send a pre-adverse action notice with the report reference and the Summary of Rights, then wait {{ site.adverse_action_wait_business_days|default:5 }} business days for the player to respond.</p>
+                <div class="field"><label for="reason">Part of the report the decision is based on</label><textarea id="reason" name="reason" rows="2"></textarea></div>
+                <button class="btn btn-sm btn-outline" data-confirm="Send the pre-adverse action notice?">Send pre-adverse notice</button></form>
+              <form method="post" class="form mt-1">{% csrf_token %}<input type="hidden" name="action" value="bg_clear"><div class="field"><label for="cnote">Or clear it: why it doesn't disqualify</label><input id="cnote" type="text" name="note"></div><button class="btn btn-sm">Clear after review</button></form></details>
+          {% elif a.bg_status == "pre_adverse" %}
+            <p class="small mt-1">Pre-adverse notice sent {{ a.bg_pre_adverse_at|et:"M j, Y" }}: {{ a.bg_adverse_reason }}. Final notice possible from {{ a.final_adverse_earliest|date:"l, M j" }}.</p>
+            <div class="row"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="final_adverse"><button class="btn btn-sm btn-danger" {% if not a.can_send_final_adverse %}disabled title="Waiting period not over"{% endif %} data-confirm="Send the final adverse action notice? The player will be uncleared.">Send final adverse notice</button></form>
+              <form method="post" class="row">{% csrf_token %}<input type="hidden" name="action" value="bg_clear"><label class="sr-only" for="cnote2">Reason</label><input id="cnote2" type="text" name="note" placeholder="Dispute upheld / reason"><button class="btn btn-sm">Clear</button></form></div>
+          {% elif a.bg_status == "adverse" %}<p class="small mt-1">Adverse action notice sent {{ a.bg_adverse_at|et:"M j, Y" }}.</p>{% endif %}
+
+        {% elif s.key == "roster" %}
+          <form method="post" class="form mt-1">{% csrf_token %}<input type="hidden" name="action" value="roster">{% include "core/_form.html" with form=rform %}<button class="btn btn-sm">Save roster check</button></form>
+
+        {% elif s.key == "references" %}
+          <ul class="list small mt-1">{% for r in references %}<li>{{ r.name }} · {{ r.get_relationship_display }}{% if r.organization %}, {{ r.organization }}{% endif %} · {{ r.email }}{% if r.phone %} · {{ r.phone }}{% endif %}<br><span class="badge {% if r.status == 'checked' %}badge-ok{% elif r.status == 'pending' %}badge-muted{% else %}badge-warn{% endif %}">{{ r.get_status_display }}</span>{% if r.checked_on %} {{ r.checked_on|date:"M j, Y" }}{% endif %}{% if r.notes %} · {{ r.notes }}{% endif %}
+            <form method="post" class="row mt-1">{% csrf_token %}<input type="hidden" name="action" value="reference"><input type="hidden" name="ref" value="{{ r.pk }}"><label class="sr-only" for="rn{{ r.pk }}">Notes</label><input id="rn{{ r.pk }}" type="text" name="notes" value="{{ r.notes }}" placeholder="Notes">
+              <button class="btn btn-sm" name="status" value="checked">Good</button><button class="btn btn-sm btn-outline" name="status" value="concern">Concern</button><button class="btn btn-sm btn-ghost" name="status" value="unreachable">Unreachable</button></form></li>
+          {% empty %}<li class="muted">The player hasn't added references yet.</li>{% endfor %}</ul>
+
+        {% elif s.key == "training" %}
+          <div class="small">{% if a.training_certificate %}<a href="{% url 'owner:athlete_file' a.pk 'training' %}" target="_blank" rel="noopener">Open certificate</a> · completed {{ a.training_submitted_on|date:"M j, Y" }}{% else %}No certificate uploaded.{% endif %}</div>
+          {% if a.training_submitted_on and a.training_submitted_on != a.training_completed_on %}<form method="post" class="mt-1">{% csrf_token %}<input type="hidden" name="action" value="training_ok"><button class="btn btn-sm">Verify certificate</button></form>{% endif %}
+
+        {% elif s.key == "conduct" %}<div class="small">{% if a.conduct_signed_at %}Signed “{{ a.conduct_signed_name }}” {{ a.conduct_signed_at|et:"M j, Y" }} (version {{ a.conduct_version }}){% else %}Not signed{% endif %}</div>{% endif %}
+      </div></li>{% endfor %}
+    </ul>
+  </section>
+</div>
+
+<section class="card mt-2"><div class="row-between"><h2 class="mb-0">NIL (F-31)</h2>
+  <div class="row"><a class="btn btn-ghost" href="{% url 'owner:athlete_disclosure' a.pk %}">School disclosure document</a><a class="btn btn-ghost" href="{% url 'owner:athlete_nil_csv' a.pk %}">Export CSV</a></div></div>
+  <p class="small muted">Families paid {{ gross|money }} after refunds · platform fees {{ fees|money }} · threshold {{ threshold|money }} per family.</p>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Family</th><th class="num">Total</th><th>Flag</th></tr></thead><tbody>
+    {% for fam, total, flag in totals %}<tr><td><a href="{% url 'owner:family' fam.pk %}">{{ fam.user.get_full_name }}</a></td><td class="num">{{ total|money }}</td><td>{% if flag %}<span class="badge {% if flag.status == 'reported' %}badge-ok{% elif flag.is_overdue %}badge-bad{% else %}badge-warn{% endif %}">{{ flag.get_status_display }}</span> due {{ flag.due_on|date:"M j" }}{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="3" class="muted">No payments yet.</td></tr>{% endfor %}</tbody></table></div>
+  {% if flags %}<p class="small mb-0 mt-1"><a href="{% url 'owner:nil' %}?status=">All NIL flags</a></p>{% endif %}
+</section>
+
+<div class="grid grid-2 mt-2">
+  <section class="card"><h2>Owner notes</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="notes"><label for="on" class="sr-only">Notes</label><textarea id="on" name="owner_notes" rows="4">{{ a.owner_notes }}</textarea><button class="btn btn-outline mt-1">Save notes</button></form></section>
+  <section class="card"><h2>Activity</h2><ul class="list small">{% for x in activity %}<li>{{ x.created_at|et:"Y-m-d g:i A" }} · {{ x.verb }}{% if x.actor and x.actor != a.user %} <span class="muted">(by {{ x.actor.email }})</span>{% endif %}</li>{% empty %}<li class="muted">No activity.</li>{% endfor %}</ul></section>
+</div>
+{% endblock %}

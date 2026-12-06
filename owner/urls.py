@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import compliance as cv
 from . import mentorship as mv
 from . import views
 
@@ -24,6 +25,7 @@ urlpatterns = [
     path("packages/<int:pk>/", views.package, name="package"),
     path("reviews/", views.reviews, name="reviews"),
     path("messages/", views.threads, name="threads"),
+    path("messages/flagged/", cv.flagged_messages, name="flagged_messages"),
     path("messages/<int:pk>/", views.thread, name="thread"),
     path("reports/", views.reports, name="reports"),
     path("reports/<int:pk>/", views.report, name="report"),
@@ -36,6 +38,12 @@ urlpatterns = [
     path("outbox/", views.outbox, name="outbox"),
     path("owners/", views.owners, name="owners"),
     # Mentorship marketplace
+    path("athletes/", cv.athletes, name="athletes"),
+    path("athletes/<int:pk>/", cv.athlete, name="athlete"),
+    path("athletes/<int:pk>/files/<str:which>/", cv.athlete_file, name="athlete_file"),
+    path("athletes/<int:pk>/nil.csv", cv.athlete_nil_csv, name="athlete_nil_csv"),
+    path("athletes/<int:pk>/disclosure/", cv.athlete_disclosure, name="athlete_disclosure"),
+    path("nil/", cv.nil_flags, name="nil"),
     path("mentorship/", mv.overview, name="mentorship"),
     path("mentorship/mentors/", mv.mentors, name="mentors"),
     path("mentorship/mentors/<int:pk>/", mv.mentor, name="mentor"),
@@ -43,6 +51,8 @@ urlpatterns = [
     path("mentorship/bookings/", mv.bookings, name="mentorship_bookings"),
     path("mentorship/bookings/<str:reference>/", mv.booking, name="mentorship_booking"),
     path("mentorship/transactions/", mv.transactions, name="mentorship_transactions"),
+    path("mentorship/plans/", mv.plans, name="mentor_plans"),
+    path("mentorship/plans/<str:reference>/", mv.plan, name="mentor_plan"),
     path("mentorship/categories/", mv.categories, name="mentorship_categories"),
     path("mentorship/categories/new/", mv.category, name="mentorship_category_new"),
     path("mentorship/categories/<int:pk>/", mv.category, name="mentorship_category"),

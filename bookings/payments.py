@@ -1,14 +1,15 @@
-"""Payment gateway (F-07).
+"""Payment gateway: Stripe Connect direct charges (Dec 6 engineer summary, replaces the old F-07 flow).
 
-ConnectMyCoach never stores card numbers. The site talks to a gateway with the same
-shape as Stripe Connect's "separate charges and transfers" model:
+ConnectMyCoach never stores card numbers and never holds the families' money:
 
-  charge / authorize+capture  -> money from the family to the platform
-  refund                      -> money back to the family
-  transfer                    -> the coach's share, sent only after completion (F-18)
+  charge / authorize+capture -> a direct charge on the player's own connected account; the platform fee is
+                                the charge's `application_fee_amount`, so Stripe moves it to the platform
+  refund                     -> money back to the family, out of the player's Stripe balance; the platform
+                                returns its share of the application fee at the same time
+  transfer                   -> only for money the platform itself pays a player (the optional intro-call pay)
 
-`SimulatedGateway` behaves like Stripe test mode with no network calls, so the whole
-site can be run and tested end to end. `StripeGateway` is the production adapter.
+`SimulatedGateway` behaves like Stripe test mode with no network calls, so the whole site runs end to end.
+`StripeGateway` is the production adapter outline: see its docstring for what to configure.
 """
 import secrets
 
@@ -71,51 +72,73 @@ class SimulatedGateway:
         if card and card.get("_number") in DECLINE_CARDS:
             raise PaymentError(DECLINE_CARDS[card["_number"]])
 
-    def charge(self, amount_cents, card, description=""):
+    def _account(self, account):
+        if not account:
+            raise PaymentError("This player can't take payments yet. Please try again later.")
+
+    # ----- direct charges on the player's connected account -----
+    def charge(self, amount_cents, card, description="", account=None, application_fee_cents=0):
+        self._account(account)
+        if application_fee_cents < 0 or application_fee_cents > amount_cents:
+            raise PaymentError("The platform fee must be between zero and the charge.")
         self._check(card)
         return self._ref("ch")
 
-    def authorize(self, amount_cents, card, description=""):
+    def authorize(self, amount_cents, card, description="", account=None, application_fee_cents=0):
+        self._account(account)
         self._check(card)
         return self._ref("pi")
 
-    def capture(self, auth_ref, amount_cents):
+    def capture(self, auth_ref, amount_cents, account=None, application_fee_cents=None):
         return auth_ref
 
-    def void(self, auth_ref):
+    def void(self, auth_ref, account=None):
         return auth_ref
 
-    def refund(self, charge_ref, amount_cents):
+    def refund(self, charge_ref, amount_cents, account=None, application_fee_refund_cents=0):
         return self._ref("re")
+
+    # ----- money the platform itself moves -----
+    def platform_charge(self, amount_cents, card, description=""):
+        """A charge to ConnectMyCoach itself (e.g. a screening fee when the player pays for their check)."""
+        self._check(card)
+        return self._ref("ch")
 
     def transfer(self, connected_account_id, amount_cents, description=""):
         if not connected_account_id:
-            raise PaymentError("Coach has no connected payout account")
+            raise PaymentError("The player has no connected Stripe account")
         return self._ref("tr")
 
-    def reverse_transfer(self, transfer_ref, amount_cents):
-        """Take back part of a payout after a refund (Stripe: Transfer.create_reversal)."""
-        if not transfer_ref:
-            raise PaymentError("No payout to reverse")
-        return self._ref("trr")
-
-    def create_connected_account(self, coach):
+    # ----- onboarding -----
+    def create_connected_account(self, user, account_type="standard"):
         return f"acct_test_{secrets.token_hex(6)}"
+
+    def onboarding_url(self, account_id, return_url):
+        """Where the player finishes Stripe onboarding. Test mode has no external page."""
+        return None
+
+    def account_status(self, account_id):
+        return {"charges_enabled": bool(account_id)}
 
 
 class StripeGateway(SimulatedGateway):
-    """Production adapter outline. Wire in the `stripe` package and Stripe.js Elements
-    (PaymentElement) on the checkout page; then implement each method with:
+    """Production adapter outline (not connected). To finish it, install `stripe`, set STRIPE_SECRET_KEY,
+    STRIPE_PUBLISHABLE_KEY and STRIPE_WEBHOOK_SECRET, add Stripe.js PaymentElement to the checkout pages, and implement:
 
-      charge      -> stripe.PaymentIntent.create(amount, currency="usd", customer, payment_method, confirm=True)
-      authorize   -> same with capture_method="manual" (request-to-book holds)
-      capture     -> stripe.PaymentIntent.capture(id)
-      void        -> stripe.PaymentIntent.cancel(id)
-      refund      -> stripe.Refund.create(payment_intent=id, amount=...)
-      transfer    -> stripe.Transfer.create(amount, currency="usd", destination=acct_id, transfer_group=booking)
-      reverse_transfer -> stripe.Transfer.create_reversal(transfer_id, amount=...)
-      onboarding  -> stripe.Account.create(type="express") + stripe.AccountLink.create(...)
-    and verify webhooks (payment_intent.succeeded, account.updated) with STRIPE_WEBHOOK_SECRET.
+      charge     -> stripe.PaymentIntent.create(amount, currency="usd", payment_method, confirm=True,
+                    application_fee_amount=fee, stripe_account=acct)              # direct charge
+      authorize  -> same with capture_method="manual" (request-to-book holds)
+      capture    -> stripe.PaymentIntent.capture(id, stripe_account=acct)
+      void       -> stripe.PaymentIntent.cancel(id, stripe_account=acct)
+      refund     -> stripe.Refund.create(payment_intent=id, amount=A, stripe_account=acct), then
+                    stripe.ApplicationFee.create_refund(fee_id, amount=application_fee_refund_cents)
+      platform_charge -> stripe.PaymentIntent.create(...) on the platform account
+      transfer   -> stripe.Transfer.create(amount, currency="usd", destination=acct)  # confirm Standard-account support
+      onboarding -> stripe.Account.create(type=SiteSettings.stripe_account_type) + stripe.AccountLink.create(...)
+    Card payment methods and customers live on the platform; clone them to the connected account
+    (stripe.PaymentMethod.create(customer=..., payment_method=..., stripe_account=acct)) before each direct charge.
+    Webhooks to handle: payment_intent.succeeded / payment_failed, charge.refunded, account.updated
+    (charges_enabled), and read the real Stripe fee from the balance transaction to reconcile the processing estimate.
     """
 
     name = "stripe"

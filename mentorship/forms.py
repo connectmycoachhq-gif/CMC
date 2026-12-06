@@ -116,8 +116,7 @@ class PackageForm(forms.ModelForm):
 
     class Meta:
         model = MentorPackage
-        fields = ["kind", "title", "category", "description", "deliverables", "format", "duration_minutes", "turnaround_days",
-                  "accepts_footage", "is_active"]
+        fields = ["title", "category", "description", "deliverables", "turnaround_days", "is_active"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 4}),
             "deliverables": forms.Textarea(attrs={"rows": 4, "placeholder": "Written breakdown with timestamps\n3 priority areas to work on\n15-minute follow-up call"}),
@@ -130,31 +129,16 @@ class PackageForm(forms.ModelForm):
         self.site = SiteSettings.get()
         if self.instance.pk:
             self.fields["price"].initial = Decimal(self.instance.price_cents) / 100
-        self.fields["duration_minutes"].required = False
-        self.fields["duration_minutes"].label = "Session length"
+        self.fields["turnaround_days"].required = True
 
     def clean_price(self):
         return self.cleaned_data["price"]
 
     def clean(self):
+        """Dec 6 (F-29): live calls are platform-set plans, so mentors only create written film reviews."""
         data = super().clean()
-        kind = data.get("kind")
-        if kind in (MentorPackage.Kind.LIVE_30, MentorPackage.Kind.LIVE_60):
-            data["format"] = MentorPackage.Format.LIVE
-            data["duration_minutes"] = 30 if kind == MentorPackage.Kind.LIVE_30 else 60
-            data["turnaround_days"] = None
-            existing = MentorPackage.objects.filter(mentor=self.mentor, kind=kind).exclude(pk=self.instance.pk)
-            if existing.exists():
-                self.add_error("kind", "You already have this session. Edit it instead.")
-        if data.get("format") == MentorPackage.Format.LIVE:
-            if not data.get("duration_minutes"):
-                self.add_error("duration_minutes", "Choose how long the live session lasts.")
-            data["turnaround_days"] = None
-        elif data.get("format") == MentorPackage.Format.ASYNC:
-            if not data.get("turnaround_days"):
-                self.add_error("turnaround_days", "Say how many days you need to deliver the review.")
-            data["duration_minutes"] = None
-            data["accepts_footage"] = True
+        if not data.get("turnaround_days"):
+            self.add_error("turnaround_days", "Say how many days you need to deliver the review.")
         if data.get("price") is not None:
             try:
                 self.price_cents = _price_cents(data["price"], self.site)
@@ -166,8 +150,8 @@ class PackageForm(forms.ModelForm):
         pkg = super().save(commit=False)
         pkg.mentor = self.mentor
         pkg.price_cents = self.price_cents
-        for f in ("format", "duration_minutes", "turnaround_days", "accepts_footage"):
-            setattr(pkg, f, self.cleaned_data.get(f))
+        pkg.kind, pkg.format, pkg.duration_minutes, pkg.accepts_footage = MentorPackage.Kind.SPECIALIZED, MentorPackage.Format.ASYNC, None, True
+        pkg.turnaround_days = self.cleaned_data.get("turnaround_days")
         if commit:
             pkg.save()
         return pkg
@@ -292,14 +276,26 @@ class OwnerMentorForm(forms.ModelForm):
 class CommissionForm(forms.ModelForm):
     class Meta:
         model = SiteSettings
-        fields = ["mentor_commission_pct", "processing_fee_pct", "processing_fee_fixed_cents", "mentor_min_price_dollars",
-                  "mentor_max_price_dollars", "mentor_request_expiry_hours", "mentor_upload_max_mb", "mentor_requires_background_check"]
+        fields = ["mentor_commission_pct", "mentor_processing_from", "mentor_call_minutes",
+                  "mentor_plan_small_calls", "mentor_plan_small_price_cents", "mentor_plan_large_calls", "mentor_plan_large_price_cents",
+                  "mentor_plan_expiry_days", "mentor_intro_enabled", "mentor_intro_minutes", "mentor_intro_pay_cents",
+                  "mentor_film_reviews_enabled", "mentor_min_price_dollars", "mentor_max_price_dollars", "mentor_request_expiry_hours",
+                  "mentor_upload_max_mb", "mentor_requires_background_check"]
 
     def clean(self):
         data = super().clean()
         lo, hi = data.get("mentor_min_price_dollars"), data.get("mentor_max_price_dollars")
         if lo is not None and hi is not None and lo >= hi:
             self.add_error("mentor_max_price_dollars", "The highest price must be above the lowest.")
+        small, large = data.get("mentor_plan_small_calls"), data.get("mentor_plan_large_calls")
+        if small is not None and large is not None:
+            if small < 2:
+                self.add_error("mentor_plan_small_calls", "A plan needs at least 2 calls.")
+            if large <= small:
+                self.add_error("mentor_plan_large_calls", "The larger plan needs more calls than the smaller one.")
+        for f in ("mentor_plan_small_price_cents", "mentor_plan_large_price_cents"):
+            if data.get(f) is not None and data[f] < 100:
+                self.add_error(f, "Enter the price in cents, e.g. 19900 for $199.")
         return data
 
 

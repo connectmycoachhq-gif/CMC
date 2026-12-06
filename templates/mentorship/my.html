@@ -49,7 +49,7 @@
       <div class="portrait" style="width:64px;height:64px;border-radius:16px;border-width:0;font-size:1.2rem;box-shadow:none">{% if mm.photo %}<img src="{{ mm.photo.url }}" alt="">{% else %}{{ mm.initials }}{% endif %}</div>
       <div class="grow"><strong><a href="{{ mm.get_absolute_url }}">{{ mm.display_name }}</a></strong><div class="small muted">{{ mm.college }} · {{ mm.get_position_display }}</div>
         <div class="small">{% if mm.booked %}<span class="badge badge-ok">Worked together</span>{% endif %} {% if mm.is_favorite %}<span class="badge badge-muted">Saved</span>{% endif %}</div></div>
-      <div class="stack" style="gap:6px">{% if mm.is_public %}<a class="btn" href="{{ mm.get_absolute_url }}#packages">Book</a>{% endif %}<a class="btn btn-ghost" href="{% url 'messaging:start_mentor' mm.slug %}">Message</a></div>
+      <div class="stack" style="gap:6px">{% if mm.is_public %}<a class="btn" href="{{ mm.get_absolute_url }}#packages">Book</a>{% endif %}<a class="btn btn-ghost" href="{% url 'messaging:start_mentor' mm.url_key %}">Message</a></div>
     </div>{% endfor %}</div>
     {% else %}<div class="card empty">{% include "core/_icon.html" with name="heart" %}<p class="mb-1"><strong>No mentors yet.</strong></p><p class="mb-0">Tap the heart on any mentor to save them here.</p></div>{% endif %}
 

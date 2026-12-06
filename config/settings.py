@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "bookings",
     "messaging",
     "mentorship",
+    "compliance",
     "owner",
 ]
 
@@ -157,6 +158,13 @@ TWILIO_FROM_NUMBER = os.environ.get("TWILIO_FROM_NUMBER", "")
 
 # Payments. "simulated" behaves like Stripe test mode with no network calls.
 PAYMENTS_BACKEND = os.environ.get("PAYMENTS_BACKEND", "simulated")
+# Dec 6 screening (F-12). "simulated" until the accounts exist; see compliance/providers.py for what to configure.
+IDENTITY_BACKEND = os.environ.get("IDENTITY_BACKEND", "simulated")  # "stripe" = Stripe Identity (uses STRIPE_SECRET_KEY)
+BACKGROUND_BACKEND = os.environ.get("BACKGROUND_BACKEND", "simulated")  # "checkr" or "sterling"
+CHECKR_API_KEY = os.environ.get("CHECKR_API_KEY", "")
+CHECKR_PACKAGE = os.environ.get("CHECKR_PACKAGE", "")
+STERLING_CLIENT_ID = os.environ.get("STERLING_CLIENT_ID", "")
+STERLING_CLIENT_SECRET = os.environ.get("STERLING_CLIENT_SECRET", "")
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_PUBLISHABLE_KEY = os.environ.get("STRIPE_PUBLISHABLE_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")

@@ -3,8 +3,8 @@
 {% block mentor %}
 {% timezone tz %}
 <div class="kpis mb-3">
-  {% include "mentorship/_kpi.html" with label="Your earnings" value=money.net|money hint="After commission and refunds" %}
-  {% include "mentorship/_kpi.html" with label="Pending payout" value=money.pending|money hint="Released after the hold period" %}
+  {% include "mentorship/_kpi.html" with label="Your earnings" value=money.net|money hint="Paid to your Stripe account" %}
+  {% include "mentorship/_kpi.html" with label="Plan calls to give" value=money.calls_owed hint="Already paid for" %}
   {% include "mentorship/_kpi.html" with label="Sessions completed" value=completed hint=total|stringformat:"s"|add:" bookings in total" %}
   {% if m.rating_count %}{% include "mentorship/_kpi.html" with label="Rating" value=m.rating_avg|floatformat:1 hint=m.rating_count|stringformat:"s"|add:" reviews" %}{% else %}{% include "mentorship/_kpi.html" with label="Profile views" value=m.profile_views hint="Since you joined" %}{% endif %}
 </div>

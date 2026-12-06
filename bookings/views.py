@@ -20,10 +20,11 @@ from core.decorators import role_required
 from core.models import SiteSettings
 from core.notify import url
 
+from compliance.services import profile_or_404
 from . import services, slots
 from .models import Booking, PackagePurchase, RescheduleProposal
 from .payments import PaymentError, get_gateway
-from .pricing import quote
+from .pricing import family_price
 from .services import BookingError
 
 S = Booking.Status
@@ -51,7 +52,7 @@ def _require_verified(request):
 
 @role_required("family")
 def book_details(request, slug):
-    coach = get_object_or_404(CoachProfile, slug=slug)
+    coach = profile_or_404(CoachProfile.objects.all(), slug, request.user)
     if not coach.is_public:
         raise Http404
     if (r := _require_verified(request)):
@@ -88,8 +89,7 @@ def book_details(request, slug):
         o.opt_key = f"buy:{o.pk}"
     for p in my_packs:
         p.opt_key = f"pack:{p.pk}"
-    price = coach.price_for(session_type, length)
-    q = quote(price)
+    price = family_price(coach.price_for(session_type, length))
 
     draft = {
         "player": src.get("player") or str(players[0].pk), "second_player": src.get("second_player", ""),
@@ -123,11 +123,11 @@ def book_details(request, slug):
             errors.append("That package is no longer available.")
         if not errors:
             request.session["booking_draft"] = {**draft, "coach": coach.pk, "start": start.isoformat(), "length": length, "type": session_type}
-            return redirect("bookings:review", slug=coach.slug)
+            return redirect("bookings:review", slug=coach.url_key)
 
     return render(request, "bookings/book_details.html", {
         "coach": coach, "start": start, "end": start + timedelta(minutes=length), "length": length, "session_type": session_type,
-        "players": players, "fields": fields, "offers": offers, "my_packs": my_packs, "price": price, "quote": q,
+        "players": players, "fields": fields, "offers": offers, "my_packs": my_packs, "price": price,
         "draft": draft, "errors": errors, "alternatives": alternatives,
     })
 
@@ -136,7 +136,7 @@ def book_details(request, slug):
 
 @role_required("family")
 def book_review(request, slug):
-    coach = get_object_or_404(CoachProfile, slug=slug)
+    coach = profile_or_404(CoachProfile.objects.all(), slug, request.user)
     family = request.user.family
     draft = request.session.get("booking_draft")
     if not draft or draft.get("coach") != coach.pk:
@@ -154,15 +154,12 @@ def book_review(request, slug):
         offer = coach.package_offers.filter(pk=opt[4:], is_active=True).first()
 
     if pack:
-        due, q = 0, None
+        due = 0
     elif offer:
-        q = quote(offer.total_price_cents)
-        due = q.family_cents
+        due = offer.total_price_cents
     else:
-        q = quote(coach.price_for(session_type, length))
-        due = q.family_cents
-    credit = min(family.credit_cents, due)
-    charge = due - credit
+        due = family_price(coach.price_for(session_type, length))
+    charge = due  # one all-in total (Dec 6); no account credit under direct charges
     needs_waivers = {p: services.missing_waivers(p) for p in filter(None, [player, second])}
     needs_waivers = {p: docs for p, docs in needs_waivers.items() if docs}
     waiver_docs = services.waiver_documents() if needs_waivers else []
@@ -212,9 +209,8 @@ def book_review(request, slug):
     return render(request, "bookings/book_review.html", {
         "coach": coach, "start": start, "end": start + timedelta(minutes=length), "length": length, "session_type": session_type,
         "player": player, "second": second, "field": field, "family_address": draft.get("family_address"), "note": draft.get("note"),
-        "pack": pack, "offer": offer, "quote": q, "due": due, "credit": credit, "charge": charge, "family": family,
+        "pack": pack, "offer": offer, "due": due, "charge": charge, "family": family,
         "needs_waivers": needs_waivers, "waiver_docs": waiver_docs, "errors": errors, "alternatives": alternatives,
-        "booking_fee": (q.family_cents - q.price_cents) if q else 0,
         "test_mode": get_gateway().name == "simulated", "request_mode": coach.booking_mode == CoachProfile.BookingMode.REQUEST,
     })
 
@@ -359,26 +355,20 @@ def family_dashboard(request):
 def my_packages(request):
     family = request.user.family
     packs = family.packages.select_related("coach__user", "player").prefetch_related("bookings")
-    coaches = list(public_coaches())
-    return render(request, "bookings/packages.html", {"packs": packs, "coaches": coaches})
+    return render(request, "bookings/packages.html", {"packs": packs})
 
 
 @role_required("family")
 @require_POST
 def package_choice(request, pk):
-    """F-19: when a coach leaves or is suspended, the family picks a refund or a move."""
+    """F-19: when a coach leaves, the family can refund the unused sessions (packs can't move: they were paid to that coach)."""
     pack = get_object_or_404(PackagePurchase, pk=pk, family=request.user.family)
     if pack.coach.is_public:
         messages.error(request, "This coach is still active. Contact us if you need help with this package.")
         return redirect("bookings:packages")
     try:
-        if request.POST.get("choice") == "refund":
-            amount = services.refund_unused_sessions(pack, request.user, "Family chose a refund after the coach left")
-            messages.success(request, f"Refund of ${amount / 100:,.2f} on its way.")
-        else:
-            new_coach = get_object_or_404(CoachProfile, pk=request.POST.get("coach"))
-            services.move_package(pack, new_coach, request.user)
-            messages.success(request, f"Your sessions now book with {new_coach.public_name}.")
+        amount = services.refund_unused_sessions(pack, request.user, "Family chose a refund after the coach left")
+        messages.success(request, f"Refund of ${amount / 100:,.2f} on its way.")
     except BookingError as e:
         messages.error(request, e.message)
     return redirect("bookings:packages")

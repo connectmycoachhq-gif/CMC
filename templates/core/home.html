@@ -22,7 +22,7 @@
     <div class="grid grid-3">
       {% for c in featured %}
       <a class="card card-link feature-card" href="{{ c.get_absolute_url }}">
-        <div class="row">{% avatar c "md" %}<div><h3 class="mb-0">{{ c.public_name }}</h3><div class="muted small">{{ c.university }}</div></div></div>
+        <div class="row">{% avatar c "md" %}<div><h3 class="mb-0">{{ c.listing_name }}</h3><div class="muted small">{{ c.school_line }}</div></div></div>
         <p class="mt-2 mb-1"><span class="highlight">{% if c.featured_highlight %}{{ c.featured_highlight }}{% else %}{{ c.highlight_list.0 }}{% endif %}</span></p>
         <div class="row small muted"><span>{{ c.get_position_display }}</span><span>·</span>{% rating_badge c %}<span>·</span><span>From {{ c.price_from|money }}</span></div>
       </a>

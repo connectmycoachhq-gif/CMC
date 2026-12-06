@@ -24,7 +24,10 @@ from accounts.models import FamilyProfile, LegalAcceptance, Player, User
 from bookings import services
 from bookings.models import Booking, PackagePurchase, PaymentTransaction, Review
 from bookings.payments import get_gateway
-from bookings.pricing import quote
+from bookings.pricing import single_split
+from compliance import nil
+from compliance.demo import screen
+from compliance.models import NILFlag
 from bookings.slots import next_open
 from coaches.models import AvailabilityRule, CoachProfile, Field, PackageOffer
 from core.crypto import encrypt
@@ -116,6 +119,8 @@ UNIVERSITIES = {
     "UMBC": "UMBC",
     "UVA": "University of Virginia",
 }
+CONFERENCES = {"Georgetown": "Big East", "GMU": "A-10", "UMD": "Big Ten", "AU": "Patriot League", "GW": "A-10", "Howard": "NEC",
+               "UMBC": "America East", "UVA": "ACC"}
 
 # first, last, gender, uni, team, year, position, zip, radius, specialties, levels, ages, prices(45,60,90), sibling60, mode, featured
 COACHES = [
@@ -290,9 +295,11 @@ class Command(BaseCommand):
         AvailabilityRule.objects.create(coach=c, weekday=5 if i % 2 == 0 else 6, start_time=time(8, 0), end_time=time(13, 0))
         if i % 2 == 0:
             AvailabilityRule.objects.create(coach=c, weekday=6 if i % 2 == 0 else 5, start_time=time(14, 0), end_time=time(17, 0))
-        if i in (0, 2, 4, 8):
-            for n, pct in ((4, 5), (8, 10)):
-                PackageOffer.objects.create(coach=c, sessions=n, length_minutes=60, total_price_cents=int(c.price_60 * n * (100 - pct) / 100) // 100 * 100)
+        # Training clearance and screening (Dec 6): every demo coach is cleared and fully screened; most are current
+        # players shown anonymously, a few have school confirmation for a named NIL profile, one is a former player.
+        screen(u, self.owner, days_ago=100 - i, conference=CONFERENCES.get(uni, ""), training=True,
+               named=i in (0, 4, 8), school_cleared=i in (0, 4, 8), playing_status="former" if i == 9 else None)
+        c.sync_packs()
         return c
 
     def applicants(self):
@@ -341,30 +348,26 @@ class Command(BaseCommand):
         return fam
 
     # ------------------------------------------------------------------ past sessions with money and reviews
-    def past_booking(self, fam, coach, player, start, status=S.PAID_OUT, review=None, reply="", length=60):
+    def past_booking(self, fam, coach, player, start, status=S.COMPLETED, review=None, reply="", length=60):
+        """A session that already happened, paid by direct charge on the coach's own Stripe account."""
         price = coach.price_for("one_on_one", length)
-        q = quote(price, self.site)
+        sp = single_split(price, self.site)
         field = coach.fields.first()
         b = Booking.objects.create(
             coach=coach, family=fam, player=player, start=start, end=start + timedelta(minutes=length), length_minutes=length,
             field=field, location_label=f"{field.name}, {field.city} {field.state}", status=status,
-            price_cents=q.price_cents, fee_cents=q.fee_cents, total_cents=q.family_cents, coach_share_cents=q.coach_cents,
-            charged_cents=q.family_cents, payment_ref=f"ch_sim_{random.randint(10**8, 10**9)}",
-            confirmed_at=start - timedelta(days=3),
+            price_cents=price, fee_cents=sp.fee_cents, processing_fee_cents=sp.processing_cents, application_fee_cents=sp.application_fee_cents,
+            total_cents=sp.total_cents, coach_share_cents=price, charged_cents=sp.total_cents,
+            payment_ref=f"ch_sim_{random.randint(10**8, 10**9)}", confirmed_at=start - timedelta(days=3),
         )
         booked = start - timedelta(days=3)
         Booking.objects.filter(pk=b.pk).update(created_at=booked)
-        tx = PaymentTransaction.objects.create(kind=T.CHARGE, booking=b, family=fam, coach=coach, amount_cents=q.family_cents,
-                                               fee_cents=q.fee_cents, processor_ref=b.payment_ref, card_last4="4242")
+        tx = services._txn(T.CHARGE, sp.total_cents, booking=b, ref=b.payment_ref, fee=sp.application_fee_cents, processing=sp.processing_cents,
+                           player=sp.player_receives_cents, last4="4242", note="Training session")
         PaymentTransaction.objects.filter(pk=tx.pk).update(created_at=booked)
-        if status in (S.COMPLETED, S.PAID_OUT):
+        if status == S.COMPLETED:
             b.completed_at = start + timedelta(minutes=length + 20)
-            b.payout_hold_until = b.completed_at + timedelta(hours=48)
-            if status == S.PAID_OUT:
-                b.paid_out_at = b.payout_hold_until
-                b.payout_ref = f"tr_sim_{random.randint(10**8, 10**9)}"
-                tx = PaymentTransaction.objects.create(kind=T.TRANSFER, booking=b, coach=coach, amount_cents=q.coach_cents, processor_ref=b.payout_ref)
-                PaymentTransaction.objects.filter(pk=tx.pk).update(created_at=b.paid_out_at)
+            b.issue_window_ends_at = b.completed_at + timedelta(hours=self.site.issue_window_hours)
             b.save()
         if review:
             r = Review.objects.create(booking=b, coach=coach, family=fam, stars=review[0], text=review[1],
@@ -397,16 +400,24 @@ class Command(BaseCommand):
                 self.past_booking(fam, coach, player, local(day, 17), review=(stars, text), reply=reply)
                 n += 1
         # A completed session from last week that hasn't been reviewed yet (the parent can still review it).
-        b = self.past_booking(fams[0], self.coaches[0], fams[0].players.get(first_name="Ava"), local(self.today - timedelta(days=4), 17), status=S.PAID_OUT)
-        # A session in its 48-hour issue window, waiting for payout.
+        b = self.past_booking(fams[0], self.coaches[0], fams[0].players.get(first_name="Ava"), local(self.today - timedelta(days=4), 17))
+        # A session still inside its issue window (the family can report a problem).
         self.past_booking(fams[1], self.coaches[5], fams[1].players.first(), local(self.today - timedelta(days=1), 17), status=S.COMPLETED)
         # A family cancellation more than 24 hours ahead: full refund.
         c = self.past_booking(fams[4], self.coaches[1], fams[4].players.first(), local(self.today - timedelta(days=10), 18), status=S.CANCELLED)
         Booking.objects.filter(pk=c.pk).update(cancelled_at=c.start - timedelta(days=2), cancelled_by=fams[4].user,
                                                cancel_kind=Booking.CancelKind.FAMILY_EARLY, cancel_reason="Tournament moved to that weekend",
-                                               refunded_cents=c.total_cents, coach_share_cents=0, status=S.CANCELLED)
-        tx = PaymentTransaction.objects.create(kind=T.REFUND, booking=c, family=fams[4], coach=c.coach, amount_cents=c.total_cents, processor_ref=f"re_sim_{c.pk}")
-        PaymentTransaction.objects.filter(pk=tx.pk).update(created_at=c.start - timedelta(days=2))
+                                               status=S.CANCELLED)
+        c.refresh_from_db()
+        services._refund_direct(c, c.total_cents, by=fams[4].user, note="Family cancelled in time: full refund")
+        c.coach_share_cents = 0
+        c.save()
+        PaymentTransaction.objects.filter(booking=c, kind__in=[T.REFUND, T.PROCESSING_CREDIT]).update(created_at=c.start - timedelta(days=2))
+        # NIL (F-31): flags for families whose payments to one player reached $600 earlier; the older ones are already reported
+        for f in nil.backfill():
+            if f.due_on < self.today:
+                NILFlag.objects.filter(pk=f.pk).update(status=NILFlag.Status.REPORTED, reported_on=f.due_on - timedelta(days=2),
+                                                       report_ref=f"NILGO-DEMO-{f.pk:04d}", resolved_by=self.owner)
         for coach in self.coaches:
             services.recompute_rating(coach)
 
@@ -425,7 +436,7 @@ class Command(BaseCommand):
         ava, leo = rachel.players.order_by("id")
         self.book(rachel, self.coaches[0], ava, nth=1, note="Ava wants to work on her weak foot.")
         # A pack of 4 with Sofia: one session already booked from the pack.
-        offer = self.coaches[4].package_offers.get(sessions=4)
+        offer = self.coaches[4].package_offers.get(kind="small")
         self.book(rachel, self.coaches[4], leo, nth=2, option="buy_package", offer=offer, package_any_player=True)
         # A request waiting for the coach (Daniel uses request-to-book).
         self.book(self.families[3], self.coaches[3], self.families[3].players.order_by("id").first(), nth=0, note="Center back, trying out for varsity.")
@@ -442,11 +453,16 @@ class Command(BaseCommand):
             (rachel.user, "Great. Easier to text me at 571-555-3000 if that works", True),
             (self.coaches[8].user, "Happy to chat here for now. Once you book, we'll be able to share numbers. Saturday mornings work best for me.", False),
         ]
+        from messaging.masking import flags as msg_flags
+
+        msgs.append((rachel.user, "Also, could we just pay you on Venmo for the next ones? Saves the fees.", True))
         for k, (sender, body, masked) in enumerate(msgs):
+            reasons = msg_flags(body)
             m = Message.objects.create(thread=t, sender=sender, body=body, contained_contact_info=masked,
-                                       read_at=self.now if k < 3 else None)
+                                       read_at=self.now if k < 3 else None, flag_reasons=", ".join(reasons),
+                                       review=(Message.Review.OK if k == 2 else Message.Review.OPEN) if reasons else "")
             Message.objects.filter(pk=m.pk).update(created_at=self.now - timedelta(hours=30 - k * 3))
-        t.last_message_at = self.now - timedelta(hours=21)
+        t.last_message_at = self.now - timedelta(hours=18)
         t.save()
 
         ConcernReport.objects.create(name="Jennifer Walsh", email="jen.w@example.com", reporter=self.families[4].user,
@@ -457,10 +473,8 @@ class Command(BaseCommand):
         flagged.edits_flagged = True
         flagged.edits_flagged_fields = "bio"
         flagged.save(update_fields=["edits_flagged", "edits_flagged_fields"])
-        # One coach's background check expires soon, to show the renewal warning.
-        soon = self.coaches[6]
-        soon.bg_expires_on = self.today + timedelta(days=21)
-        soon.save(update_fields=["bg_expires_on"])
+        # One coach's annual screening runs out soon, to show the renewal warning (F-12: re-checked every year).
+        screen(self.coaches[6].user, self.owner, days_ago=344, conference=CONFERENCES.get("GMU", ""), training=True)
         self.families[2].credit_cents = 2500
         self.families[2].save(update_fields=["credit_cents"])
 
