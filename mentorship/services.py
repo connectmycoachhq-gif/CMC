@@ -500,7 +500,7 @@ def submit_for_review(b, by):
         now = timezone.now()
         b.status, b.submitted_at, b.due_at = S.SUBMITTED, now, now + timedelta(days=b.turnaround_days)
         b.save()
-        _event(b, "submitted", f"Footage submitted; due {when_in(b.due_at, b.mentor.timezone)}", by)
+        _event(b, "submitted", "Footage submitted for review", by)
         transaction.on_commit(lambda: _tell_mentor(
             b, "m_footage", f"Footage ready to review: {b.title}",
             f"{b.family.user.public_name} sent footage for {b.player.first_name}. Please deliver your breakdown by "

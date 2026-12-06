@@ -99,6 +99,9 @@ def overview(request):
         row["label"] = f"{start:%B %Y}"
         row["sessions"] = B.objects.filter(confirmed_at__gte=start, confirmed_at__lt=end).count()
         months.append(row)
+    table = list(months)  # skip the empty months before the first sale
+    while len(table) > 2 and not any(table[-1][k] for k in ("sessions", "gross", "refunds", "payouts")):
+        table.pop()
     total = money_between()
     paid = B.objects.filter(payment_status__in=[PS.PAID, PS.PARTIALLY_REFUNDED, PS.REFUNDED])
     popular_cats = (paid.values("category__name").annotate(n=Count("id"), revenue=Sum("price_cents")).order_by("-n")[:8])
@@ -112,7 +115,7 @@ def overview(request):
     pending_payouts = sum(b.mentor_net_cents for b in B.objects.filter(payout_status__in=["pending", "on_hold", "not_due"], payment_status__in=B.PAID_STATES))
     example = [(pct, *split(10000, pct)) for pct in sorted({Decimal(25), Decimal(30), Decimal(site.mentor_commission_pct)})]
     return render(request, "owner/mentorship/overview.html", {
-        "form": form, "months": months, "total": total, "this_month": months[0], "last_month": months[1],
+        "form": form, "months": table, "total": total, "this_month": months[0], "last_month": months[1],
         "popular_cats": popular_cats, "popular_pkgs": popular_pkgs, "states": states, "pending_payouts": pending_payouts,
         "applications": MentorProfile.objects.filter(status=MentorProfile.Status.PENDING).count(),
         "mentors_live": MentorProfile.objects.filter(status=MentorProfile.Status.APPROVED).count(),
