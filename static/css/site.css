@@ -266,11 +266,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 
 /* Checklist */
 .checklist { list-style: none; padding: 0; margin: 0; }
-.checklist li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
-.checklist li:first-child { border-top: 0; }
+.checklist > li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line); }
+.checklist > li:first-child { border-top: 0; }
 .checklist .mark { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: .85rem; font-weight: 800; }
 .checklist .done .mark { background: var(--brand); border-color: var(--brand); color: #fff; }
-.checklist .grow { flex: 1; }
+.checklist .grow { flex: 1; min-width: 0; }
 
 /* Messages */
 .thread { display: flex; flex-direction: column; gap: 10px; }
